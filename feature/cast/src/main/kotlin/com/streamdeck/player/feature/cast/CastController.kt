@@ -16,11 +16,11 @@ import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.player.PlayerController
 import com.streamdeck.player.core.player.StreamRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
 
 sealed interface CastState {
     data object Unavailable : CastState
