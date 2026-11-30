@@ -72,6 +72,21 @@ jobs:
           files: dist/*.apk
           generate_release_notes: true
 
+      # Rolling download for TV boxes (Fire TV Downloader etc.):
+      # https://github.com/<owner>/<repo>/releases/download/latest/StreamDeckPlayer.apk
+      - name: Publish rolling "latest" APK (main)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p latest && cp dist/*.apk latest/StreamDeckPlayer.apk
+          git tag -f latest && git push -f origin latest
+      - if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build (main)
+          prerelease: true
+          files: latest/StreamDeckPlayer.apk
+
   checks:
     # Lint / tests are informational and never block the APK.
     runs-on: ubuntu-latest
