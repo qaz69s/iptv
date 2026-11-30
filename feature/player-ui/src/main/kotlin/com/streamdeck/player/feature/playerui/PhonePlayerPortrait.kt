@@ -155,9 +155,8 @@ internal fun PhonePlayerPortrait(
     }
 }
 
-/** Same-group channels come first (default tab); the schedule is secondary. */
+/** Same-group channels come first (default tab, index 0); the schedule is the second tab. */
 private const val TAB_GROUP = 0
-private const val TAB_SCHEDULE = 1
 
 @Composable
 private fun VideoControls(
