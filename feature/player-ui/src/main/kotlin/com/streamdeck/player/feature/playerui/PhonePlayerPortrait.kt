@@ -60,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.streamdeck.player.core.data.Program
@@ -110,11 +111,18 @@ internal fun PhonePlayerPortrait(
 ) {
     val p = SdTheme.palette
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
+    // Each tab keeps its own scroll position, and only the list under the pinned header scrolls,
+    // so peeking at the schedule never pushes the channel info / tabs off screen.
+    val groupState = rememberLazyListState()
+    val scheduleState = rememberLazyListState()
     val now by rememberNow()
     val liveIndex = schedule.indexOfFirst { it.isLive(now) }
-    LaunchedEffect(liveIndex >= 0, tab) {
-        if (tab == TAB_SCHEDULE && liveIndex >= 0) runCatching { listState.scrollToItem(HEADER_ITEMS + (liveIndex - 1).coerceAtLeast(0)) }
+    val currentIndex = groupItems.indexOfFirst { it.channel.id == channel?.id }
+    LaunchedEffect(liveIndex >= 0) {
+        if (liveIndex >= 0) runCatching { scheduleState.scrollToItem((liveIndex - 1).coerceAtLeast(0)) }
+    }
+    LaunchedEffect(currentIndex >= 0) {
+        if (currentIndex >= 0) runCatching { groupState.scrollToItem((currentIndex - 1).coerceAtLeast(0)) }
     }
 
     Column(modifier.fillMaxSize().background(p.background)) {
@@ -126,17 +134,19 @@ internal fun PhonePlayerPortrait(
                 CenterHint(hint)
             }
         }
-        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-            item(key = "info") { InfoRow(channel, player, favorite, vm::toggleFavorite) }
-            item(key = "now") { program?.let { NowCard(it, now) } }
-            item(key = "actions") { QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel) }
-            item(key = "tabs") { Segmented(tab) { tab = it } }
-            if (tab == TAB_GROUP) {
+        InfoRow(channel, player, favorite, vm::toggleFavorite)
+        program?.let { NowCard(it, now) }
+        QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel)
+        Segmented(tab) { tab = it }
+        if (tab == TAB_GROUP) {
+            LazyColumn(state = groupState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
                 items(groupItems, key = { "c_${it.channel.id}" }) { item ->
                     GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
                 }
-            } else {
+            }
+        } else {
+            LazyColumn(state = scheduleState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
                 items(schedule, key = { "p_${it.id}" }) { prog ->
                     ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
@@ -145,8 +155,6 @@ internal fun PhonePlayerPortrait(
         }
     }
 }
-
-private const val HEADER_ITEMS = 4
 
 /** Same-group channels come first (default tab); the schedule is secondary. */
 private const val TAB_GROUP = 0
@@ -172,7 +180,7 @@ private fun VideoControls(
                     Box(Modifier.weight(1f))
                     castButton()
                     onPip?.let { OverlayIcon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
-                    OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings)
+                    OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings, glyph = SETTINGS_GLYPH)
                 }
                 OverlayIcon(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen, Modifier.align(Alignment.BottomEnd))
             }
@@ -194,15 +202,21 @@ private fun VideoControls(
 }
 
 @Composable
-private fun OverlayIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun OverlayIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Dp = OVERLAY_GLYPH) {
     val p = SdTheme.palette
     FocusSurface(onClick = onClick, modifier = modifier.padding(4.dp), shape = CircleShape, container = Color.Transparent, contentDescription = label) {
-        Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding(8.dp).size(OVERLAY_GLYPH))
+        Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding((OVERLAY_BOX - glyph) / 2).size(glyph))
     }
 }
 
-/** Glyph size shared by every icon in the video's top bar; CastButton draws its icon at the same size. */
+/**
+ * Top-bar icons all sit in the same 38dp box. Glyph sizes are tuned so they look the same size on screen:
+ * the gear's artwork fills less of its 24dp canvas than the PiP/cast outlines, so it is drawn larger
+ * (CastButton draws its outline at 19dp).
+ */
+private val OVERLAY_BOX = 38.dp
 private val OVERLAY_GLYPH = 22.dp
+private val SETTINGS_GLYPH = 24.dp
 
 @Composable
 private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean, onFavorite: () -> Unit) {

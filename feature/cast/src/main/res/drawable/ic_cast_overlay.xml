@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cast glyph sized to match the player's other top-bar icons (22dp). -->
+<!-- Cast glyph sized to match the player's other top-bar icons (19dp). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="22dp"
-    android:height="22dp"
+    android:width="19dp"
+    android:height="19dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
