@@ -63,25 +63,37 @@ fun CastButton(vm: CastViewModel = hiltViewModel()) {
             IconButton(onClick = vm.cast::stop) { Icon(Icons.Default.Stop, stringResource(R.string.cast_stop), tint = Color.White) }
         }
         // Our own picker instead of MediaRouteButton: its dialog needs an AppCompat activity theme and crashed the app.
-        var picking by remember { mutableStateOf(false) }
-        IconButton(onClick = { picking = true }) {
+        // The picker is drawn by CastDialogs, because this button disappears when the player controls auto-hide.
+        IconButton(onClick = vm.cast::openPicker) {
             Icon(
                 if (state is CastState.Connected) Icons.Default.CastConnected else Icons.Default.Cast,
                 stringResource(R.string.cast), tint = Color.White,
             )
         }
-        if (picking) {
-            val connected = state as? CastState.Connected
-            if (connected != null) {
-                AlertDialog(
-                    onDismissRequest = { picking = false },
-                    title = { Text(connected.deviceName) },
-                    confirmButton = { TextButton(onClick = { vm.cast.stop(); picking = false }) { Text(stringResource(R.string.cast_stop)) } },
-                    dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(DR.string.ds_cancel)) } },
-                )
-            } else {
-                vm.cast.routeSelector?.let { RoutePicker(it) { picking = false } } ?: run { picking = false }
-            }
+    }
+}
+
+/**
+ * Cast device picker and the "not castable" notice. Place it next to the player (not inside the auto-hiding
+ * controls) so the dialogs stay open while the controls fade out.
+ */
+@Composable
+fun CastDialogs(vm: CastViewModel = hiltViewModel()) {
+    if (!vm.cast.isAvailable) return
+    val state by vm.cast.state.collectAsStateWithLifecycle()
+    val picking by vm.cast.pickerOpen.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) { onDispose { vm.cast.closePicker() } }
+    if (picking) {
+        val connected = state as? CastState.Connected
+        val selector = vm.cast.routeSelector
+        when {
+            connected != null -> AlertDialog(
+                onDismissRequest = vm.cast::closePicker,
+                title = { Text(connected.deviceName) },
+                confirmButton = { TextButton(onClick = { vm.cast.stop(); vm.cast.closePicker() }) { Text(stringResource(R.string.cast_stop)) } },
+                dismissButton = { TextButton(onClick = vm.cast::closePicker) { Text(stringResource(DR.string.ds_cancel)) } },
+            )
+            selector != null -> RoutePicker(selector, vm.cast::closePicker)
         }
     }
     if (state == CastState.NotCastable) {

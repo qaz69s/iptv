@@ -57,6 +57,11 @@ class CastController @Inject constructor(
 
     val isAvailable: Boolean get() = castContext != null
 
+    private val _pickerOpen = MutableStateFlow(false)
+    val pickerOpen: StateFlow<Boolean> = _pickerOpen.asStateFlow()
+    fun openPicker() { _pickerOpen.value = true }
+    fun closePicker() { _pickerOpen.value = false }
+
     /** Selector for Cast receivers, used by the in-app device picker. */
     val routeSelector: MediaRouteSelector? get() = castContext?.mergedSelector
 

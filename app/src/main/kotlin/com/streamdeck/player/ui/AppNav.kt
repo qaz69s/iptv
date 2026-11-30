@@ -62,6 +62,7 @@ import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.designsystem.rememberIsTv
 import com.streamdeck.player.feature.cast.CastButton
+import com.streamdeck.player.feature.cast.CastDialogs
 import com.streamdeck.player.feature.channels.ChannelsScreen
 import com.streamdeck.player.feature.channels.FavoritesScreen
 import com.streamdeck.player.feature.channels.TvBrowseScreen
@@ -318,9 +319,11 @@ private fun Graph(
 private fun NavGraphBuilder.playerRoutes(nav: NavHostController) {
     composable(Routes.PLAYER, arguments = listOf(navArgument(PlayerViewModel.ARG_CHANNEL_ID) { type = NavType.LongType })) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
+        CastDialogs()
     }
     composable(Routes.VOD_PLAYER, arguments = listOf(navArgument(PlayerArgs.VOD_KEY) { type = NavType.StringType })) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
+        CastDialogs()
     }
     composable(
         Routes.CATCHUP_PLAYER,
@@ -329,7 +332,10 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController) {
             navArgument(PlayerArgs.CATCHUP_START) { type = NavType.LongType },
             navArgument(PlayerArgs.CATCHUP_END) { type = NavType.LongType },
         ),
-    ) { PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() }) }
+    ) {
+        PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
+        CastDialogs()
+    }
 }
 
 private fun NavHostController.switchTab(route: String) {
