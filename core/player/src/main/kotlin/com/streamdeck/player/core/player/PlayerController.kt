@@ -334,16 +334,16 @@ class PlayerController @Inject constructor(
          * JSON object, or the first line of plain text. HTML pages (Cloudflare, nginx) and binary bodies return null.
          */
         internal fun serverMessage(body: ByteArray?): String? {
-            if (body == null || body.isEmpty()) return null
-            val text = runCatching { String(body.copyOf(minOf(body.size, MAX_ERROR_BODY)), Charsets.UTF_8) }.getOrNull()?.trim()
-                ?: return null
-            if (text.isEmpty() || text.startsWith("<")) return null
-            if (text.startsWith("{")) {
-                val m = JSON_REASON.find(text) ?: return null
-                return m.groupValues[2].replace("\\\"", "\"").replace("\\n", " ").trim().take(MAX_ERROR_TEXT).ifBlank { null }
+            val text = body?.takeIf { it.isNotEmpty() }
+                ?.let { String(it.copyOf(minOf(it.size, MAX_ERROR_BODY)), Charsets.UTF_8).trim() }
+                .orEmpty()
+            val reason = when {
+                text.isEmpty() || text.startsWith("<") -> null
+                text.startsWith("{") -> JSON_REASON.find(text)?.groupValues?.get(2)?.replace("\\\"", "\"")?.replace("\\n", " ")
+                text.any { it.code < 0x09 } -> null
+                else -> text.lineSequence().first()
             }
-            if (text.any { it.code < 0x09 }) return null
-            return text.lineSequence().first().trim().take(MAX_ERROR_TEXT).ifBlank { null }
+            return reason?.trim()?.take(MAX_ERROR_TEXT)?.ifBlank { null }
         }
 
         private const val MAX_ERROR_BODY = 4_096
