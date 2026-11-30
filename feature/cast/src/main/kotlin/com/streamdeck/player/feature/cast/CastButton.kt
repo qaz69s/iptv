@@ -1,8 +1,9 @@
 package com.streamdeck.player.feature.cast
 
-import android.view.ContextThemeWrapper
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -13,11 +14,13 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,16 +28,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.mediarouter.app.MediaRouteButton
-import com.google.android.gms.cast.framework.CastButtonFactory
+import androidx.mediarouter.media.MediaRouteSelector
+import androidx.mediarouter.media.MediaRouter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import com.streamdeck.player.core.designsystem.R as DR
@@ -60,25 +62,25 @@ fun CastButton(vm: CastViewModel = hiltViewModel()) {
             IconButton(onClick = { vm.cast.adjustVolume(VOLUME_STEP) }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.cast_volume_up), tint = Color.White) }
             IconButton(onClick = vm.cast::stop) { Icon(Icons.Default.Stop, stringResource(R.string.cast_stop), tint = Color.White) }
         }
-        // The framework MediaRouteButton draws its own, larger icon, so it stays invisible and only opens the
-        // route chooser; the visible icon is a regular Material icon sized like the player's other top-bar icons.
-        var routeButton by remember { mutableStateOf<MediaRouteButton?>(null) }
-        Box(contentAlignment = Alignment.Center) {
-            AndroidView(
-                factory = { c ->
-                    // MediaRouteButton needs an AppCompat theme; the host Activity must be a FragmentActivity.
-                    MediaRouteButton(ContextThemeWrapper(c, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
-                        CastButtonFactory.setUpMediaRouteButton(c.applicationContext, it)
-                        routeButton = it
-                    }
-                },
-                modifier = Modifier.size(1.dp).alpha(0f),
+        // Our own picker instead of MediaRouteButton: its dialog needs an AppCompat activity theme and crashed the app.
+        var picking by remember { mutableStateOf(false) }
+        IconButton(onClick = { picking = true }) {
+            Icon(
+                if (state is CastState.Connected) Icons.Default.CastConnected else Icons.Default.Cast,
+                stringResource(R.string.cast), tint = Color.White,
             )
-            IconButton(onClick = { routeButton?.performClick() }) {
-                Icon(
-                    if (state is CastState.Connected) Icons.Default.CastConnected else Icons.Default.Cast,
-                    stringResource(R.string.cast), tint = Color.White,
+        }
+        if (picking) {
+            val connected = state as? CastState.Connected
+            if (connected != null) {
+                AlertDialog(
+                    onDismissRequest = { picking = false },
+                    title = { Text(connected.deviceName) },
+                    confirmButton = { TextButton(onClick = { vm.cast.stop(); picking = false }) { Text(stringResource(R.string.cast_stop)) } },
+                    dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(DR.string.ds_cancel)) } },
                 )
+            } else {
+                vm.cast.routeSelector?.let { RoutePicker(it) { picking = false } } ?: run { picking = false }
             }
         }
     }
@@ -92,3 +94,45 @@ fun CastButton(vm: CastViewModel = hiltViewModel()) {
 }
 
 private const val VOLUME_STEP = 0.05
+
+/** Lists Cast receivers on the network (scanning while open); picking one lets the Cast framework start the session. */
+@Composable
+private fun RoutePicker(selector: MediaRouteSelector, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val router = remember { MediaRouter.getInstance(ctx.applicationContext) }
+    var routes by remember { mutableStateOf(emptyList<MediaRouter.RouteInfo>()) }
+    DisposableEffect(selector) {
+        fun refresh() {
+            routes = router.routes.filter { !it.isDefaultOrBluetooth && it.isEnabled && it.matchesSelector(selector) }
+        }
+        val callback = object : MediaRouter.Callback() {
+            override fun onRouteAdded(r: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
+            override fun onRouteRemoved(r: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
+            override fun onRouteChanged(r: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
+        }
+        router.addCallback(selector, callback, MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN)
+        refresh()
+        onDispose { router.removeCallback(callback) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.cast_choose_device)) },
+        text = {
+            if (routes.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.cast_searching), Modifier.padding(start = 12.dp))
+                }
+            } else {
+                Column {
+                    routes.forEach { route ->
+                        TextButton(onClick = { router.selectRoute(route); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(route.name, Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_cancel)) } },
+    )
+}

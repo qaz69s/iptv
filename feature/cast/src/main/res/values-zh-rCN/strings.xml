@@ -6,4 +6,6 @@
     <string name="cast_volume_up">音量加</string>
     <string name="cast_stop">停止投屏</string>
     <string name="cast_not_castable">该流需要自定义 User-Agent、Referer 或请求头，Chromecast 无法发送，请在本机播放。</string>
+    <string name="cast_choose_device">选择投屏设备</string>
+    <string name="cast_searching">正在搜索设备…</string>
 </resources>

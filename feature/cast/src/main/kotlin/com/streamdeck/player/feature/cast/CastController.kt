@@ -2,6 +2,7 @@ package com.streamdeck.player.feature.cast
 
 import android.content.Context
 import android.net.Uri
+import androidx.mediarouter.media.MediaRouteSelector
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -15,11 +16,11 @@ import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.player.PlayerController
 import com.streamdeck.player.core.player.StreamRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
 
 sealed interface CastState {
     data object Unavailable : CastState
@@ -55,6 +56,9 @@ class CastController @Inject constructor(
     }
 
     val isAvailable: Boolean get() = castContext != null
+
+    /** Selector for Cast receivers, used by the in-app device picker. */
+    val routeSelector: MediaRouteSelector? get() = castContext?.mergedSelector
 
     private val session: CastSession? get() = castContext?.sessionManager?.currentCastSession
 

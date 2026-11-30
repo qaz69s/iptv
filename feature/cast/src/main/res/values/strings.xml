@@ -6,4 +6,6 @@
     <string name="cast_volume_up">Volume up</string>
     <string name="cast_stop">Stop casting</string>
     <string name="cast_not_castable">This stream needs a custom User-Agent, Referer or headers, which Chromecast cannot send. Play it on this device instead.</string>
+    <string name="cast_choose_device">Choose a device</string>
+    <string name="cast_searching">Searching for devices…</string>
 </resources>
