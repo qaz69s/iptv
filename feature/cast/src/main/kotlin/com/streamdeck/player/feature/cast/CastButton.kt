@@ -2,6 +2,7 @@ package com.streamdeck.player.feature.cast
 
 import android.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,9 +61,11 @@ fun CastButton(vm: CastViewModel = hiltViewModel()) {
                 MediaRouteButton(ContextThemeWrapper(c, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
                     CastButtonFactory.setUpMediaRouteButton(c.applicationContext, it)
                     it.contentDescription = c.getString(R.string.cast)
+                    // Same 22dp glyph as the player's other top-bar icons instead of the larger framework default.
+                    ContextCompat.getDrawable(c, R.drawable.ic_cast_overlay)?.let(it::setRemoteIndicatorDrawable)
                 }
             },
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.padding(4.dp).size(38.dp),
         )
     }
     if (state == CastState.NotCastable) {

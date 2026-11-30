@@ -2,6 +2,7 @@
 
 package com.streamdeck.player.feature.playerui
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,8 +55,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -111,7 +114,7 @@ internal fun PhonePlayerPortrait(
     val now by rememberNow()
     val liveIndex = schedule.indexOfFirst { it.isLive(now) }
     LaunchedEffect(liveIndex >= 0, tab) {
-        if (tab == 0 && liveIndex >= 0) runCatching { listState.scrollToItem(HEADER_ITEMS + (liveIndex - 1).coerceAtLeast(0)) }
+        if (tab == TAB_SCHEDULE && liveIndex >= 0) runCatching { listState.scrollToItem(HEADER_ITEMS + (liveIndex - 1).coerceAtLeast(0)) }
     }
 
     Column(modifier.fillMaxSize().background(p.background)) {
@@ -128,15 +131,15 @@ internal fun PhonePlayerPortrait(
             item(key = "now") { program?.let { NowCard(it, now) } }
             item(key = "actions") { QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel) }
             item(key = "tabs") { Segmented(tab) { tab = it } }
-            if (tab == 0) {
-                if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
-                items(schedule, key = { "p_${it.id}" }) { prog ->
-                    ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
-                }
-            } else {
+            if (tab == TAB_GROUP) {
                 if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
                 items(groupItems, key = { "c_${it.channel.id}" }) { item ->
                     GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
+                }
+            } else {
+                if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
+                items(schedule, key = { "p_${it.id}" }) { prog ->
+                    ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
                 }
             }
         }
@@ -144,6 +147,10 @@ internal fun PhonePlayerPortrait(
 }
 
 private const val HEADER_ITEMS = 4
+
+/** Same-group channels come first (default tab); the schedule is secondary. */
+private const val TAB_GROUP = 0
+private const val TAB_SCHEDULE = 1
 
 @Composable
 private fun VideoControls(
@@ -190,52 +197,62 @@ private fun VideoControls(
 private fun OverlayIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = SdTheme.palette
     FocusSurface(onClick = onClick, modifier = modifier.padding(4.dp), shape = CircleShape, container = Color.Transparent, contentDescription = label) {
-        Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding(8.dp).size(20.dp))
+        Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding(8.dp).size(OVERLAY_GLYPH))
     }
 }
+
+/** Glyph size shared by every icon in the video's top bar; CastButton draws its icon at the same size. */
+private val OVERLAY_GLYPH = 22.dp
 
 @Composable
 private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean, onFavorite: () -> Unit) {
     val p = SdTheme.palette
     val c = channel ?: return
     val quality = rememberVideoLabel(player)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        ChannelLogo(c.logoUrl, c.name, 48.dp, corner = 12.dp)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ChannelLogo(c.logoUrl, c.name, 40.dp, corner = 10.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(c.name, style = MaterialTheme.typography.titleLarge, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }, quality).joinToString(" · "), color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         FocusSurface(
             onClick = onFavorite, shape = RoundedCornerShape(12.dp), container = p.card,
             contentDescription = stringResource(if (favorite) R.string.unfavorite else R.string.favorite),
         ) {
-            Icon(if (favorite) Icons.Default.Star else Icons.Outlined.StarOutline, null, tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.padding(9.dp).size(22.dp))
+            Icon(if (favorite) Icons.Default.Star else Icons.Outlined.StarOutline, null, tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.padding(8.dp).size(20.dp))
         }
     }
 }
 
+/** Compact now-playing strip: title + time left, a thin progress bar, then the time slot and what is next. */
 @Composable
 private fun NowCard(prog: OverlayProgram, now: Long) {
     val p = SdTheme.palette
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth()
-            .background(p.card, RoundedCornerShape(16.dp)).border(1.dp, p.stroke, RoundedCornerShape(16.dp)).padding(14.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth()
+            .background(p.card, RoundedCornerShape(12.dp)).border(1.dp, p.stroke, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(stringResource(R.string.on_air), color = p.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Text(prog.title, color = p.textPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        SdProgress(ProgramTime.progress(prog.startMs, prog.endMs, now), Modifier.padding(top = 10.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text(formatClock(prog.startMs), color = p.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                ProgramTime.minutesLeft(prog.endMs, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.bodySmall) }
-            }
-            Text(formatClock(prog.endMs), color = p.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(p.accent, CircleShape))
+            Text(
+                stringResource(R.string.on_air), color = p.accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+            Text(
+                prog.title, color = p.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            ProgramTime.minutesLeft(prog.endMs, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.labelSmall) }
         }
-        prog.nextTitle?.let { next ->
-            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(0.5.dp).background(p.stroke))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(prog.nextStartMs?.let { stringResource(DR.string.ds_next_at, formatClock(it)) } ?: stringResource(R.string.next_label), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
-                Text(next, color = p.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+        SdProgress(ProgramTime.progress(prog.startMs, prog.endMs, now), Modifier.padding(top = 8.dp), height = 3.dp)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${formatClock(prog.startMs)}–${formatClock(prog.endMs)}", color = p.textTertiary, style = MaterialTheme.typography.labelSmall)
+            prog.nextTitle?.let { next ->
+                val at = prog.nextStartMs?.let { stringResource(DR.string.ds_next_at, formatClock(it)) } ?: stringResource(R.string.next_label)
+                Text(
+                    "$at  $next", color = p.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
             }
         }
     }
@@ -244,7 +261,7 @@ private fun NowCard(prog: OverlayProgram, now: Long) {
 @Composable
 private fun QuickActions(vm: PlayerViewModel, player: Player?, canStartOver: Boolean, onOpenPanel: (Set<PanelSection>) -> Unit) {
     val playing = rememberIsPlaying(player)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceAround) {
         RoundAction(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play), primary = true) { vm.controller.togglePause() }
         RoundAction(Icons.Default.FastRewind, stringResource(R.string.catchup_action), enabled = canStartOver) { vm.startOver() }
         RoundAction(Icons.Default.Subtitles, stringResource(R.string.subtitles)) { onOpenPanel(setOf(PanelSection.TEXT)) }
@@ -253,24 +270,24 @@ private fun QuickActions(vm: PlayerViewModel, player: Player?, canStartOver: Boo
     }
 }
 
+/** Icon-only action; the label is the accessibility description and shows as a toast on long press. */
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = SdTheme.palette
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FocusSurface(
-            onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp),
-            container = if (primary) p.accent else p.card, modifier = Modifier.size(46.dp), contentDescription = label,
-        ) {
-            Icon(
-                icon, null, modifier = Modifier.align(Alignment.Center).size(22.dp),
-                tint = when {
-                    primary -> p.onAccent
-                    enabled -> p.textPrimary
-                    else -> p.textTertiary
-                },
-            )
-        }
-        Text(label, color = p.textSecondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 5.dp))
+    val ctx = LocalContext.current
+    FocusSurface(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        container = if (primary) p.accent else p.card, modifier = Modifier.size(44.dp), contentDescription = label,
+        onLongClick = { Toast.makeText(ctx, label, Toast.LENGTH_SHORT).show() },
+    ) {
+        Icon(
+            icon, null, modifier = Modifier.align(Alignment.Center).size(22.dp),
+            tint = when {
+                primary -> p.onAccent
+                enabled -> p.textPrimary
+                else -> p.textTertiary
+            },
+        )
     }
 }
 
@@ -278,7 +295,7 @@ private fun RoundAction(icon: ImageVector, label: String, primary: Boolean = fal
 private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
     val p = SdTheme.palette
     Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(p.card, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        listOf(R.string.tab_schedule, R.string.tab_group).forEachIndexed { i, res ->
+        listOf(R.string.tab_group, R.string.tab_schedule).forEachIndexed { i, res ->
             val label = stringResource(res)
             FocusSurface(
                 onClick = { onSelect(i) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(9.dp),
