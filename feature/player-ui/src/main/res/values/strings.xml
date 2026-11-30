@@ -51,6 +51,7 @@
     <string name="unfavorite">Remove from favorites</string>
     <string name="catchup_badge">Catch-up · %1$s</string>
     <string name="go_live">Back to live</string>
+    <string name="picture_in_picture">Picture-in-picture</string>
     <string name="fullscreen">Full screen</string>
     <string name="on_air">On now</string>
     <string name="next_label">Next</string>

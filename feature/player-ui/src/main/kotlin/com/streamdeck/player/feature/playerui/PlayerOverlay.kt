@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -89,6 +90,8 @@ fun BoxScope.PlayerOverlay(
     onChannelList: (() -> Unit)? = null,
     onPrevious: (() -> Unit)? = null,
     onNext: (() -> Unit)? = null,
+    /** Shrinks the player into a Picture-in-Picture window; null hides the button (TV, unsupported devices). */
+    onPip: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
         Row(
@@ -119,6 +122,9 @@ fun BoxScope.PlayerOverlay(
                 }
             }
             castButton()
+            onPip?.let { pip ->
+                IconButton(onClick = pip) { Icon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), tint = Color.White) }
+            }
             onChannelList?.let { open ->
                 IconButton(onClick = open) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.channel_list), tint = Color.White) }
             }

@@ -211,6 +211,19 @@ class PlayerController @Inject constructor(
     fun pause() { _player.value?.pause() }
     fun resume() { _player.value?.play() }
 
+    /**
+     * Resumes after the app was backgrounded: a failed/idle stream is reopened and a live stream jumps back to the
+     * live edge (its old position has usually left the playlist window while paused).
+     */
+    fun resumeAfterBackground() {
+        val p = _player.value ?: return
+        when {
+            p.playbackState == Player.STATE_IDLE || _state.value is PlaybackState.Error -> retry()
+            p.isCurrentMediaItemLive -> { p.seekToDefaultPosition(); p.play() }
+            else -> p.play()
+        }
+    }
+
     fun seekBy(deltaMs: Long) {
         val p = _player.value ?: return
         if (!p.isCurrentMediaItemSeekable) return

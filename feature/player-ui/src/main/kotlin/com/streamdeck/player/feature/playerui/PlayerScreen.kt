@@ -4,6 +4,7 @@ package com.streamdeck.player.feature.playerui
 
 import android.Manifest
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -178,6 +180,7 @@ fun PlayerScreen(
             onLiveSeek = if (vm.supportsCatchup) vm::timeshift else null,
         )
     }
+    val onPip: (() -> Unit)? = if (canPip(ctx, tv)) ({ activity?.enterPip(player) }) else null
     val toggleFullscreen: () -> Unit = {
         forcedLandscape = !landscape
         activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -190,7 +193,7 @@ fun PlayerScreen(
             aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
             controlsVisible = overlayVisible, hint = numberBuffer.ifEmpty { gestureHint },
             gestures = gestures, onBack = onBack, castButton = castButton,
-            onOpenPanel = openPanel, onFullscreen = toggleFullscreen,
+            onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip,
             modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
         )
     } else {
@@ -247,6 +250,7 @@ fun PlayerScreen(
                         onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
                         onPrevious = if (vodTitle == null) vm::previous else null,
                         onNext = if (vodTitle == null) vm::next else null,
+                        onPip = onPip,
                     )
                 }
                 StatusLayer(state, onRetry = vm.controller::retry)
@@ -340,6 +344,24 @@ private fun adjustVolume(ctx: Context, direction: Int) {
     ctx.getSystemService(AudioManager::class.java)?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
 }
 
+/** True when this device can shrink the player into a Picture-in-Picture window (phones/tablets, Android 8+). */
+private fun canPip(ctx: Context, tv: Boolean): Boolean =
+    !tv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+private fun Activity.enterPip(player: Player?) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val size = player?.videoSize
+    val ratio = if (size != null && size.width > 0 && size.height > 0) {
+        Rational(size.width, size.height).coerceIn(PIP_MIN_RATIO, PIP_MAX_RATIO)
+    } else {
+        Rational(16, 9)
+    }
+    runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
+}
+
+private val PIP_MIN_RATIO = Rational(100, 239)
+private val PIP_MAX_RATIO = Rational(239, 100)
+
 /** FLAG_KEEP_SCREEN_ON only while actually playing; always cleared on exit (spec §8.7). */
 @Composable
 private fun KeepScreenOn(activity: Activity?, playing: Boolean) {
@@ -395,14 +417,28 @@ private fun RequestNotificationPermission(ctx: Context) {
     }
 }
 
-/** Pause on background unless background playback is enabled; a dismissed PiP window always pauses. */
+/**
+ * Pause on background unless background playback is enabled; a dismissed PiP window always pauses.
+ * Whatever this observer paused is resumed when the app comes back to the foreground (a stream the user paused stays paused).
+ */
 @Composable
 private fun PlaybackLifecycle(vm: PlayerViewModel, backgroundPlayback: Boolean) {
     val owner = LocalLifecycleOwner.current
     val bg by rememberUpdatedState(backgroundPlayback)
     DisposableEffect(owner) {
+        var pausedByLifecycle = false
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && (vm.pip.inPip.value || !bg)) vm.controller.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> if (vm.pip.inPip.value || !bg) {
+                    pausedByLifecycle = vm.controller.playerFlow.value?.playWhenReady == true
+                    vm.controller.pause()
+                }
+                Lifecycle.Event.ON_START -> if (pausedByLifecycle) {
+                    pausedByLifecycle = false
+                    vm.controller.resumeAfterBackground()
+                }
+                else -> Unit
+            }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }

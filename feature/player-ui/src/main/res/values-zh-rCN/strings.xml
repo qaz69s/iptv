@@ -51,6 +51,7 @@
     <string name="unfavorite">取消收藏</string>
     <string name="catchup_badge">回看 · %1$s</string>
     <string name="go_live">返回直播</string>
+    <string name="picture_in_picture">小窗播放</string>
     <string name="fullscreen">全屏</string>
     <string name="on_air">正在播出</string>
     <string name="next_label">接下来</string>

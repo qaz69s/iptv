@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -102,6 +103,7 @@ internal fun PhonePlayerPortrait(
     onOpenPanel: (Set<PanelSection>) -> Unit,
     onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
+    onPip: (() -> Unit)? = null,
 ) {
     val p = SdTheme.palette
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -116,7 +118,7 @@ internal fun PhonePlayerPortrait(
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(gestures)) {
                 VideoSurface(player, aspect, subtitleStyle)
-                VideoControls(controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive)
+                VideoControls(controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip)
                 StatusLayer(state, onRetry = vm.controller::retry)
                 CenterHint(hint)
             }
@@ -152,6 +154,7 @@ private fun VideoControls(
     onSettings: () -> Unit,
     onFullscreen: () -> Unit,
     onGoLive: () -> Unit,
+    onPip: (() -> Unit)?,
 ) {
     val p = SdTheme.palette
     Box(Modifier.fillMaxSize()) {
@@ -161,6 +164,7 @@ private fun VideoControls(
                     OverlayIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), onBack)
                     Box(Modifier.weight(1f))
                     castButton()
+                    onPip?.let { OverlayIcon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
                     OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings)
                 }
                 OverlayIcon(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen, Modifier.align(Alignment.BottomEnd))
