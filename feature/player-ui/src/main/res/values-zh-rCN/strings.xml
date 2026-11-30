@@ -71,8 +71,6 @@
     <string name="next_at">接下来 %1$s</string>
     <string name="channel_list">频道列表</string>
     <string name="favorites_tab">收藏</string>
-    <string name="previous_channel">上一台</string>
-    <string name="next_channel">下一台</string>
     <string name="close_panel">关闭</string>
     <string name="err_decoder_capability">设备解码能力不足，无法播放该画质（如 8K / 高码率 HEVC）</string>
     <string name="err_format_unsupported">无法识别流格式：服务器返回的可能不是视频（频道失效、连接数超限或地区限制）</string>

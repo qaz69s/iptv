@@ -71,8 +71,6 @@
     <string name="next_at">Next %1$s</string>
     <string name="channel_list">Channels</string>
     <string name="favorites_tab">Favorites</string>
-    <string name="previous_channel">Previous</string>
-    <string name="next_channel">Next</string>
     <string name="close_panel">Close</string>
     <string name="err_decoder_capability">this device can\'t decode this quality (e.g. 8K / high-bitrate HEVC)</string>
     <string name="err_format_unsupported">unrecognised stream format: the server may not be returning video (channel offline, connection limit or geo-block)</string>

@@ -248,8 +248,6 @@ fun PlayerScreen(
                         onGoLive = vm::goLive,
                         onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
                         onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
-                        onPrevious = if (vodTitle == null) vm::previous else null,
-                        onNext = if (vodTitle == null) vm::next else null,
                         onPip = onPip,
                     )
                 }
