@@ -18,7 +18,8 @@ data class StreamRequest(
 
 /** Typed failure reasons; the UI maps them to localized strings (spec §4.3 “明确原因”). */
 sealed interface PlaybackError {
-    data class Http(val code: Int) : PlaybackError
+    /** [serverMessage] is the short text the server put in its error body (e.g. `{"error":"IP 已滿…"}`), if any. */
+    data class Http(val code: Int, val serverMessage: String? = null) : PlaybackError
     data object Timeout : PlaybackError
     data object Network : PlaybackError
     data class Decoder(val detail: String) : PlaybackError

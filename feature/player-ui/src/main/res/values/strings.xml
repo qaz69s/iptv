@@ -9,6 +9,7 @@
     <string name="reconnecting">Reconnecting… (%1$d/%2$d)</string>
     <string name="playback_error">Playback failed: %1$s</string>
     <string name="err_http">server returned HTTP %1$d</string>
+    <string name="err_http_with_reason">server returned HTTP %1$d: %2$s</string>
     <string name="err_timeout">connection timed out</string>
     <string name="err_network">network unavailable</string>
     <string name="err_decoder">decoder error (%1$s). Try “software decoding only” in settings</string>

@@ -314,7 +314,9 @@ class PlayerController @Inject constructor(
         internal fun classify(e: PlaybackException): PlaybackError {
             var cause: Throwable? = e.cause
             while (cause != null) {
-                if (cause is HttpDataSource.InvalidResponseCodeException) return PlaybackError.Http(cause.responseCode)
+                if (cause is HttpDataSource.InvalidResponseCodeException) {
+                    return PlaybackError.Http(cause.responseCode, serverMessage(cause.responseBody))
+                }
                 if (cause.message?.contains(CLEARTEXT_MARKER) == true) return PlaybackError.CleartextBlocked
                 cause = cause.cause
             }
@@ -326,6 +328,27 @@ class PlayerController @Inject constructor(
                 else -> PlaybackError.Other(e.errorCodeName)
             }
         }
+
+        /**
+         * Extracts a short human-readable reason from an HTTP error body: the `error`/`message`/`msg`/`detail` field of a
+         * JSON object, or the first line of plain text. HTML pages (Cloudflare, nginx) and binary bodies return null.
+         */
+        internal fun serverMessage(body: ByteArray?): String? {
+            if (body == null || body.isEmpty()) return null
+            val text = runCatching { String(body.copyOf(minOf(body.size, MAX_ERROR_BODY)), Charsets.UTF_8) }.getOrNull()?.trim()
+                ?: return null
+            if (text.isEmpty() || text.startsWith("<")) return null
+            if (text.startsWith("{")) {
+                val m = JSON_REASON.find(text) ?: return null
+                return m.groupValues[2].replace("\\\"", "\"").replace("\\n", " ").trim().take(MAX_ERROR_TEXT).ifBlank { null }
+            }
+            if (text.any { it.code < 0x09 }) return null
+            return text.lineSequence().first().trim().take(MAX_ERROR_TEXT).ifBlank { null }
+        }
+
+        private const val MAX_ERROR_BODY = 4_096
+        private const val MAX_ERROR_TEXT = 160
+        private val JSON_REASON = Regex("\"(error|message|msg|detail)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
 
         /** Message used by the network layer when a cleartext request is refused. */
         const val CLEARTEXT_MARKER = "CLEARTEXT_BLOCKED"
@@ -345,11 +368,16 @@ class PlayerController @Inject constructor(
     }
 }
 
-/** HLS / DASH by URL; null leaves it to the progressive extractors' sniffing. */
+/**
+ * HLS / DASH by URL; null leaves it to the progressive extractors' sniffing. A path ending in `.m3u` is treated as HLS
+ * too: IPTV providers commonly serve HLS media playlists as `…/tv.m3u?token=…`, and a stream URL inside an IPTV list
+ * is never a plain audio M3U.
+ */
 internal fun String.guessMimeType(): String? {
     val lower = lowercase()
+    val path = lower.substringBefore('#').substringBefore('?')
     return when {
-        ".m3u8" in lower -> MimeTypes.APPLICATION_M3U8
+        ".m3u8" in lower || path.endsWith(".m3u") -> MimeTypes.APPLICATION_M3U8
         ".mpd" in lower -> MimeTypes.APPLICATION_MPD
         else -> null
     }

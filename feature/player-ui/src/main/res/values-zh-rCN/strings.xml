@@ -9,6 +9,7 @@
     <string name="reconnecting">正在重连…（%1$d/%2$d）</string>
     <string name="playback_error">播放失败：%1$s</string>
     <string name="err_http">服务器返回 HTTP %1$d</string>
+    <string name="err_http_with_reason">服务器返回 HTTP %1$d：%2$s</string>
     <string name="err_timeout">连接超时</string>
     <string name="err_network">网络不可用</string>
     <string name="err_decoder">解码出错（%1$s），可在设置中尝试“仅软件解码”</string>

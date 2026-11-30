@@ -263,7 +263,8 @@ fun BoxScope.CenterHint(text: String?) {
 
 @Composable
 fun PlaybackError.message(): String = when (this) {
-    is PlaybackError.Http -> stringResource(R.string.err_http, code)
+    is PlaybackError.Http -> serverMessage?.let { stringResource(R.string.err_http_with_reason, code, it) }
+        ?: stringResource(R.string.err_http, code)
     PlaybackError.Timeout -> stringResource(R.string.err_timeout)
     PlaybackError.Network -> stringResource(R.string.err_network)
     is PlaybackError.Decoder -> if (detail == "ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES") {
