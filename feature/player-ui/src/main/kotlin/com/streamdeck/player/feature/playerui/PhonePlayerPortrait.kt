@@ -70,7 +70,6 @@ import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
 import com.streamdeck.player.core.designsystem.ChannelLogo
 import com.streamdeck.player.core.designsystem.FocusSurface
-import com.streamdeck.player.core.designsystem.LiveBadge
 import com.streamdeck.player.core.designsystem.OutlineTag
 import com.streamdeck.player.core.designsystem.ProgramTime
 import com.streamdeck.player.core.designsystem.SdProgress
@@ -185,10 +184,12 @@ private fun VideoControls(
                 OverlayIcon(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen, Modifier.align(Alignment.BottomEnd))
             }
         }
-        Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (catchup == null) {
-                LiveBadge()
-            } else {
+        // Live is the normal state, so no LIVE badge; only a catch-up playback gets a badge and a way back to live.
+        if (catchup != null) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     stringResource(R.string.catchup_badge, formatClock(catchup.start)), color = p.onAccent, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.background(p.accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
@@ -204,19 +205,18 @@ private fun VideoControls(
 @Composable
 private fun OverlayIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Dp = OVERLAY_GLYPH) {
     val p = SdTheme.palette
-    FocusSurface(onClick = onClick, modifier = modifier.padding(4.dp), shape = CircleShape, container = Color.Transparent, contentDescription = label) {
+    FocusSurface(onClick = onClick, modifier = modifier, shape = CircleShape, container = Color.Transparent, contentDescription = label) {
         Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding((OVERLAY_BOX - glyph) / 2).size(glyph))
     }
 }
 
 /**
- * Top-bar icons all sit in the same 38dp box. Glyph sizes are tuned so they look the same size on screen:
- * the gear's artwork fills less of its 24dp canvas than the PiP/cast outlines, so it is drawn larger
- * (CastButton draws its outline at 19dp).
+ * Top-bar icons match Material IconButton (48dp box, 24dp glyph) so they line up with CastButton.
+ * The gear's artwork fills less of its canvas than the outlined icons, so it is drawn slightly larger.
  */
-private val OVERLAY_BOX = 38.dp
-private val OVERLAY_GLYPH = 22.dp
-private val SETTINGS_GLYPH = 24.dp
+private val OVERLAY_BOX = 48.dp
+private val OVERLAY_GLYPH = 24.dp
+internal val SETTINGS_GLYPH = 26.dp
 
 @Composable
 private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean, onFavorite: () -> Unit) {

@@ -128,7 +128,11 @@ fun BoxScope.PlayerOverlay(
             onChannelList?.let { open ->
                 IconButton(onClick = open) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.channel_list), tint = Color.White) }
             }
-            if (!tv) IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, stringResource(R.string.player_settings), tint = Color.White) }
+            if (!tv) {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Default.Settings, stringResource(R.string.player_settings), tint = Color.White, modifier = Modifier.size(SETTINGS_GLYPH))
+                }
+            }
         }
     }
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {

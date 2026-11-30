@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.designsystem.ChannelLogo
 import com.streamdeck.player.core.designsystem.FocusSurface
-import com.streamdeck.player.core.designsystem.LiveBadge
 import com.streamdeck.player.core.designsystem.ProgramTime
 import com.streamdeck.player.core.designsystem.SdProgress
 import com.streamdeck.player.core.designsystem.SdTheme
@@ -157,7 +156,6 @@ fun ContinueCard(item: ChannelListItem, onClick: (ChannelListItem) -> Unit, modi
     ) {
         Column {
             Box(Modifier.fillMaxWidth().height(110.dp).background(p.cardHigh).background(tileTint(c.name)).backdropGlow(Color.Transparent)) {
-                LiveBadge(Modifier.padding(10.dp))
                 ChannelLogo(c.logoUrl, c.name, 44.dp, modifier = Modifier.align(Alignment.Center))
             }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {

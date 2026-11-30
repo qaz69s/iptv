@@ -1,12 +1,14 @@
 package com.streamdeck.player.feature.cast
 
 import android.view.ContextThemeWrapper
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -18,13 +20,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,18 +60,27 @@ fun CastButton(vm: CastViewModel = hiltViewModel()) {
             IconButton(onClick = { vm.cast.adjustVolume(VOLUME_STEP) }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.cast_volume_up), tint = Color.White) }
             IconButton(onClick = vm.cast::stop) { Icon(Icons.Default.Stop, stringResource(R.string.cast_stop), tint = Color.White) }
         }
-        AndroidView(
-            factory = { c ->
-                // MediaRouteButton needs an AppCompat theme; the host Activity must be a FragmentActivity.
-                MediaRouteButton(ContextThemeWrapper(c, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
-                    CastButtonFactory.setUpMediaRouteButton(c.applicationContext, it)
-                    it.contentDescription = c.getString(R.string.cast)
-                    // Same 22dp glyph as the player's other top-bar icons instead of the larger framework default.
-                    ContextCompat.getDrawable(c, R.drawable.ic_cast_overlay)?.let(it::setRemoteIndicatorDrawable)
-                }
-            },
-            modifier = Modifier.padding(4.dp).size(38.dp),
-        )
+        // The framework MediaRouteButton draws its own, larger icon, so it stays invisible and only opens the
+        // route chooser; the visible icon is a regular Material icon sized like the player's other top-bar icons.
+        var routeButton by remember { mutableStateOf<MediaRouteButton?>(null) }
+        Box(contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { c ->
+                    // MediaRouteButton needs an AppCompat theme; the host Activity must be a FragmentActivity.
+                    MediaRouteButton(ContextThemeWrapper(c, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
+                        CastButtonFactory.setUpMediaRouteButton(c.applicationContext, it)
+                        routeButton = it
+                    }
+                },
+                modifier = Modifier.size(1.dp).alpha(0f),
+            )
+            IconButton(onClick = { routeButton?.performClick() }) {
+                Icon(
+                    if (state is CastState.Connected) Icons.Default.CastConnected else Icons.Default.Cast,
+                    stringResource(R.string.cast), tint = Color.White,
+                )
+            }
+        }
     }
     if (state == CastState.NotCastable) {
         AlertDialog(
