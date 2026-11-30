@@ -212,14 +212,20 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         ChannelLogo(c.logoUrl, c.name, 40.dp, corner = 10.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Text(listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }, quality).joinToString(" · "), color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         FocusSurface(
             onClick = onFavorite, shape = RoundedCornerShape(12.dp), container = p.card,
             contentDescription = stringResource(if (favorite) R.string.unfavorite else R.string.favorite),
         ) {
-            Icon(if (favorite) Icons.Default.Star else Icons.Outlined.StarOutline, null, tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.padding(8.dp).size(20.dp))
+            Icon(
+                if (favorite) Icons.Default.Star else Icons.Outlined.StarOutline, null,
+                tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.padding(8.dp).size(20.dp),
+            )
         }
     }
 }
@@ -242,7 +248,9 @@ private fun NowCard(prog: OverlayProgram, now: Long) {
                 prog.title, color = p.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            ProgramTime.minutesLeft(prog.endMs, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.labelSmall) }
+            ProgramTime.minutesLeft(prog.endMs, now)?.let {
+                Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.labelSmall)
+            }
         }
         SdProgress(ProgramTime.progress(prog.startMs, prog.endMs, now), Modifier.padding(top = 8.dp), height = 3.dp)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
