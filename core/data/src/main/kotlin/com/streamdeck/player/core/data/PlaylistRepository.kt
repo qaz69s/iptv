@@ -151,14 +151,19 @@ class PlaylistRepository @Inject constructor(
         PlaylistType.XTREAM -> throw ImportException("Xtream playlists are imported through the API")
     }
 
+    /**
+     * Entries with the same name in the same group are CDN mirrors of one channel: they are merged into a single row
+     * whose [ChannelEntity.backupUrls] the player falls back to (first entry wins for logo, number and EPG ids).
+     */
     private suspend fun parseInto(p: PlaylistEntity, reader: Reader, onProgress: (Int) -> Unit, onHeader: (M3uHeader) -> Unit): Int {
         val job = coroutineContext
         val groupIds = HashMap<String, Long>()
-        val batch = ArrayList<ChannelEntity>(BATCH)
+        val merged = LinkedHashMap<String, ChannelEntity>()
+        val backups = HashMap<String, LinkedHashSet<String>>()
         var order = 0
         var groupOrder = 0
         // The parser is synchronous; DAO calls are bridged with runBlocking on this IO thread.
-        val count = M3uParser().parse(reader, onHeader) { e: M3uEntry ->
+        M3uParser().parse(reader, onHeader) { e: M3uEntry ->
             job.ensureActive()
             val gName = e.group ?: UNGROUPED
             val gid = groupIds.getOrPut(gName) {
@@ -166,26 +171,44 @@ class PlaylistRepository @Inject constructor(
                     channelDao.insertGroup(ChannelGroupEntity(playlistId = p.id, name = gName, originalName = gName, sortOrder = groupOrder++, pending = true))
                 }
             }
-            batch += ChannelEntity(
+            val key = mirrorKey(gName, e.name)
+            val existing = merged[key]
+            if (existing != null) {
+                backups.getOrPut(key) { LinkedHashSet() }.apply {
+                    add(e.url)
+                    addAll(e.backupUrls)
+                    remove(existing.streamUrl)
+                }
+                return@parse
+            }
+            if (e.backupUrls.isNotEmpty()) backups[key] = LinkedHashSet(e.backupUrls - e.url)
+            merged[key] = ChannelEntity(
                 playlistId = p.id, groupId = gid, groupName = gName, uniqueKey = ChannelKey.of(e), name = e.name, logoUrl = e.logo,
                 streamUrl = e.url, tvgId = e.tvgId, tvgName = e.tvgName, number = e.number,
                 catchupType = e.catchup, catchupSource = e.catchupSource, catchupDays = e.catchupDays,
                 userAgent = e.userAgent, referrer = e.referrer, sortOrder = order, importOrder = order++, pending = true,
             )
-            if (batch.size >= BATCH) {
-                runBlocking { channelDao.insertChannels(batch.toList()) }
-                batch.clear()
-                onProgress(order)
-            }
+            if (order % BATCH == 0) onProgress(order)
         }
-        if (batch.isNotEmpty()) channelDao.insertChannels(batch.toList())
-        onProgress(count)
-        return count
+        val rows = merged.map { (key, c) ->
+            val extra = backups[key]?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            if (extra == null) c else c.copy(backupUrls = extra)
+        }
+        rows.chunked(BATCH).forEach { chunk ->
+            job.ensureActive()
+            channelDao.insertChannels(chunk)
+        }
+        onProgress(rows.size)
+        return rows.size
     }
+
+    private fun mirrorKey(group: String, name: String): String =
+        group + "\u0000" + name.trim().replace(WHITESPACE, " ").lowercase()
 
     companion object {
         const val EMPTY = "EMPTY"
         const val UNGROUPED = "—"
         private const val BATCH = 1000
+        private val WHITESPACE = Regex("\\s+")
     }
 }

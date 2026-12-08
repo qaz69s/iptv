@@ -15,6 +15,8 @@ data class M3uEntry(
     val timeshift: Int? = null,
     val userAgent: String? = null,
     val referrer: String? = null,
+    /** Backup sources (CDN mirrors) of the same channel, tried in order when [url] fails. */
+    val backupUrls: List<String> = emptyList(),
 )
 
 /** Header-level info from the #EXTM3U line. */

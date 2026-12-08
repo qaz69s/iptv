@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -170,7 +171,8 @@ private fun ChannelRows(current: ChannelEntity?, items: List<ChannelListItem>, o
     val now by rememberNow()
     val state = rememberLazyListState()
     val index = items.indexOfFirst { it.channel.id == current?.id }
-    LaunchedEffect(index, items.size) { if (index > 1) state.scrollToItem(index - 1) }
+    // Only scroll when the playing row is off screen: tapping a visible row must not make the whole list jump.
+    LaunchedEffect(index, items.size) { state.reveal(index) }
     LazyColumn(state = state, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items(items, key = { it.channel.id }) { item ->
             val c = item.channel
@@ -223,3 +225,16 @@ private fun ChannelRows(current: ChannelEntity?, items: List<ChannelListItem>, o
 
 private val PANEL_WIDTH = 360.dp
 private const val PANEL_COLOR = 0xE6101218
+
+/**
+ * Brings row [index] into view, one row below the top, only when it is not already fully visible. The first call
+ * (nothing laid out yet) jumps; later ones animate, so zapping from the list keeps the rows still.
+ */
+internal suspend fun LazyListState.reveal(index: Int) {
+    if (index < 0) return
+    val info = layoutInfo
+    val row = info.visibleItemsInfo.firstOrNull { it.index == index }
+    if (row != null && row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset) return
+    val target = (index - 1).coerceAtLeast(0)
+    if (info.visibleItemsInfo.isEmpty()) scrollToItem(target) else animateScrollToItem(target)
+}

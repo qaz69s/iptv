@@ -79,6 +79,8 @@ data class ChannelEntity(
     val importOrder: Int = 0,
     val locked: Boolean = false,
     val pending: Boolean = false,
+    /** Backup sources (CDN mirrors), newline separated; tried in order after [streamUrl] fails. */
+    val backupUrls: String? = null,
 )
 
 @Fts4(contentEntity = ChannelEntity::class)

@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +53,7 @@ import coil.compose.AsyncImage
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.player.PlaybackError
 import com.streamdeck.player.core.player.PlaybackState
+import com.streamdeck.player.core.player.SourceInfo
 import kotlinx.coroutines.delay
 import java.util.Date
 import com.streamdeck.player.core.designsystem.R as DR
@@ -86,6 +89,9 @@ fun BoxScope.PlayerOverlay(
     onChannelList: (() -> Unit)? = null,
     /** Shrinks the player into a Picture-in-Picture window; null hides the button (TV, unsupported devices). */
     onPip: (() -> Unit)? = null,
+    /** Active CDN mirror of the channel; null hides the “线路” chip. */
+    source: SourceInfo? = null,
+    onSwitchSource: () -> Unit = {},
 ) {
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
         Row(
@@ -107,6 +113,7 @@ fun BoxScope.PlayerOverlay(
                 }
             }
             Clock()
+            SourceChip(source) { onSwitchSource(); onInteraction() }
             if (!tv && onToggleFavorite != null) {
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
@@ -277,4 +284,19 @@ private fun otherErrorRes(detail: String): Int? = when {
     detail == "ERROR_CODE_BEHIND_LIVE_WINDOW" -> R.string.err_behind_live
     detail.startsWith("ERROR_CODE_") -> R.string.err_unknown
     else -> null
+}
+
+/** “线路 2/3” chip for channels with CDN mirrors; a tap switches to the next mirror. */
+@Composable
+internal fun SourceChip(source: SourceInfo?, onClick: () -> Unit) {
+    if (source == null) return
+    Text(
+        stringResource(R.string.source_line, source.index + 1, source.count),
+        color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(onClickLabel = stringResource(R.string.switch_source), onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    )
 }

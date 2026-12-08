@@ -4,7 +4,8 @@ import java.io.BufferedReader
 import java.io.Reader
 
 /**
- * Streaming M3U / M3U_plus parser. Reads line-by-line, never holds the whole file in memory.
+ * Streaming M3U / M3U_plus parser; also reads the DIYP / TVBox text format (`group,#genre#` and `name,url` lines).
+ * A URL field may carry several sources separated by `#` (`http://a#http://b`); they become [M3uEntry.backupUrls]. Reads line-by-line, never holds the whole file in memory.
  * Malformed lines are skipped instead of failing the whole import.
  */
 class M3uParser {
@@ -21,6 +22,7 @@ class M3uParser {
         var header: M3uHeader? = null
         var pending: Pending? = null
         var count = 0
+        var txtGroup: String? = null
         while (true) {
             val raw = br.readLine() ?: break
             val line = raw.trim().removePrefix("\uFEFF")
@@ -39,10 +41,20 @@ class M3uParser {
                     pending = (pending ?: Pending()).copy(extGrp = line.substringAfter(':').trim())
                 line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> pending = applyVlcOpt(pending ?: Pending(), line)
                 line.startsWith("#") -> Unit
+                pending == null && TXT_GROUP.matches(line) -> txtGroup = line.substringBeforeLast(',').trim().ifBlank { null }
+                pending == null && TXT_ENTRY.matches(line) -> {
+                    val name = line.substringBefore(',').trim()
+                    val sources = StreamSources.split(line.substringAfter(','))
+                    if (name.isNotEmpty() && sources.isNotEmpty()) {
+                        onEntry(M3uEntry(name = name, url = sources.first(), group = txtGroup, backupUrls = sources.drop(1)))
+                        count++
+                    }
+                }
                 else -> {
                     val p = pending
-                    if (p != null) {
-                        onEntry(p.toEntry(line, header))
+                    val sources = StreamSources.split(line)
+                    if (p != null && sources.isNotEmpty()) {
+                        onEntry(p.toEntry(sources.first(), header).copy(backupUrls = sources.drop(1)))
                         count++
                     }
                     pending = null
@@ -108,5 +120,9 @@ class M3uParser {
         }
     }
 
-    private companion object { const val BUFFER = 64 * 1024 }
+    private companion object {
+        const val BUFFER = 64 * 1024
+        val TXT_GROUP = Regex("""^[^,]*,\s*#genre#\s*$""", RegexOption.IGNORE_CASE)
+        val TXT_ENTRY = Regex("""^[^,]+,\s*[A-Za-z][A-Za-z0-9+.-]*://\S.*$""")
+    }
 }

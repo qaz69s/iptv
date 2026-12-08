@@ -107,6 +107,7 @@ internal fun PhonePlayerPortrait(
     onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
     onPip: (() -> Unit)? = null,
+    source: com.streamdeck.player.core.player.SourceInfo? = null,
 ) {
     val p = SdTheme.palette
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -128,7 +129,10 @@ internal fun PhonePlayerPortrait(
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(gestures)) {
                 VideoSurface(player, aspect, subtitleStyle)
-                VideoControls(controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip)
+                VideoControls(
+                    controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip,
+                    source = source, onSwitchSource = vm.controller::nextSource,
+                )
                 StatusLayer(state, onRetry = vm.controller::retry)
                 CenterHint(hint)
             }
@@ -168,6 +172,8 @@ private fun VideoControls(
     onFullscreen: () -> Unit,
     onGoLive: () -> Unit,
     onPip: (() -> Unit)?,
+    source: com.streamdeck.player.core.player.SourceInfo? = null,
+    onSwitchSource: () -> Unit = {},
 ) {
     val p = SdTheme.palette
     Box(Modifier.fillMaxSize()) {
@@ -176,6 +182,7 @@ private fun VideoControls(
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     OverlayIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), onBack)
                     Box(Modifier.weight(1f))
+                    SourceChip(source, onSwitchSource)
                     castButton()
                     onPip?.let { OverlayIcon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
                     OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings, glyph = SETTINGS_GLYPH)

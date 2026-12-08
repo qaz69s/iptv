@@ -14,7 +14,14 @@ data class StreamRequest(
     val startPositionMs: Long = 0,
     val externalSubtitles: List<ExternalSubtitle> = emptyList(),
     val allowCleartext: Boolean = true,
-)
+    /** CDN mirrors of [url]; the player switches to the next one when the current source fails or stalls. */
+    val backupUrls: List<String> = emptyList(),
+) {
+    val sources: List<String> get() = (listOf(url) + backupUrls).distinct()
+}
+
+/** Which of the channel's sources is playing: [index] is 0-based, [count] > 1 only for channels with CDN mirrors. */
+data class SourceInfo(val index: Int, val count: Int)
 
 /** Typed failure reasons; the UI maps them to localized strings (spec §4.3 “明确原因”). */
 sealed interface PlaybackError {

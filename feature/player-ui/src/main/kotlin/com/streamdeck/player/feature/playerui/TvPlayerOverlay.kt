@@ -138,7 +138,7 @@ private fun ZapList(
     val selectedName = tabs.firstOrNull { it.id == selected }?.name ?: current?.groupName.orEmpty()
     val state = rememberLazyListState()
     val index = items.indexOfFirst { it.channel.id == current?.id }
-    LaunchedEffect(index) { if (index > 1) state.scrollToItem(index - 1) }
+    LaunchedEffect(index) { state.reveal(index) }
     Column(modifier.width(360.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(selectedName, color = p.textPrimary, style = MaterialTheme.typography.titleLarge)

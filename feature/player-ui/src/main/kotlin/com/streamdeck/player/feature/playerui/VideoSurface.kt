@@ -55,6 +55,8 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
                 PlayerView(c).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    // Keep the last frame while the next channel / mirror loads instead of flashing to black.
+                    setKeepContentOnPlayerReset(true)
                     isFocusable = false
                 }
             },

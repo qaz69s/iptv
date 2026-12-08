@@ -205,6 +205,7 @@ class PlayerViewModel @Inject constructor(
             StreamRequest(
                 url = s.url, title = title, artworkUrl = logo, userAgent = s.userAgent, referrer = s.referrer,
                 headers = s.headers, isLive = live, startPositionMs = startPositionMs, allowCleartext = s.allowCleartext,
+                backupUrls = s.backupUrls,
             ),
         )
     }

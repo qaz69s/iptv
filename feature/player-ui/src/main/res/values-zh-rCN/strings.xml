@@ -53,6 +53,8 @@
     <string name="go_live">返回直播</string>
     <string name="picture_in_picture">小窗播放</string>
     <string name="fullscreen">全屏</string>
+    <string name="source_line">线路 %1$d/%2$d</string>
+    <string name="switch_source">切换线路</string>
     <string name="on_air">正在播出</string>
     <string name="next_label">接下来</string>
     <string name="catchup_action">回看</string>

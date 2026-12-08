@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,7 +20,7 @@ import javax.inject.Singleton
         ProgramEntity::class, ProgramFts::class, EpgChannelEntity::class, EpgMappingEntity::class, ReminderEntity::class,
         VodCategoryEntity::class, VodItemEntity::class, SeriesEntity::class, VodProgressEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,7 +38,7 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun db(@ApplicationContext ctx: Context): AppDatabase =
-        Room.databaseBuilder(ctx, AppDatabase::class.java, "streamdeck.db").build()
+        Room.databaseBuilder(ctx, AppDatabase::class.java, "streamdeck.db").addMigrations(MIGRATION_1_2).build()
 
     @Provides fun playlistDao(db: AppDatabase) = db.playlistDao()
 
@@ -49,4 +51,11 @@ object DatabaseModule {
     @Provides fun epgDao(db: AppDatabase) = db.epgDao()
 
     @Provides fun vodDao(db: AppDatabase) = db.vodDao()
+}
+
+/** v2: channel.backupUrls (CDN mirrors of a channel). */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE channel ADD COLUMN backupUrls TEXT")
+    }
 }

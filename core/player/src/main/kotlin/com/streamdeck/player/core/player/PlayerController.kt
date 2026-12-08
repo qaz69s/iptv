@@ -72,7 +72,22 @@ class PlayerController @Inject constructor(
     val playerFlow: StateFlow<ExoPlayer?> = _player.asStateFlow()
 
     private val _current = MutableStateFlow<StreamRequest?>(null)
+
+    /** The stream being played, its [StreamRequest.url] being the source (CDN mirror) currently in use. */
     val current: StateFlow<StreamRequest?> = _current.asStateFlow()
+
+    private val _source = MutableStateFlow<SourceInfo?>(null)
+
+    /** Active source of a channel with CDN mirrors; null for single-source streams. */
+    val source: StateFlow<SourceInfo?> = _source.asStateFlow()
+
+    /** The request as the caller made it, with every source; [current] carries the one in use. */
+    private var request: StreamRequest? = null
+    private var sourceIndex = 0
+
+    /** Sources already tried since the last good playback, so a failing channel stops after one round. */
+    private var failedSources = 0
+    private var stallJob: Job? = null
 
     private var config = PlayerConfig()
     private var builtWith: PlayerConfig? = null
@@ -142,7 +157,11 @@ class PlayerController @Inject constructor(
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) reconnect.reset()
+            if (playbackState == Player.STATE_READY) {
+                reconnect.reset()
+                failedSources = 0
+                stallJob?.cancel()
+            }
             publish()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
@@ -164,20 +183,24 @@ class PlayerController @Inject constructor(
 
     fun play(req: StreamRequest) {
         retryJob?.cancel()
+        stallJob?.cancel()
         reconnect.reset()
-        hlsFallbackTried = false
-        _current.value = req
+        _source.value = null
+        request = req
+        failedSources = 0
         if (!allowMetered && network.isMetered()) {
+            _current.value = req
             _player.value?.stop()
             _state.value = PlaybackState.Error(PlaybackError.MeteredBlocked)
             return
         }
-        if (!req.allowCleartext && req.url.startsWith("http://", ignoreCase = true)) {
+        val sources = usableSources(req)
+        if (sources.isEmpty()) {
+            _current.value = req
             _player.value?.stop()
             _state.value = PlaybackState.Error(PlaybackError.CleartextBlocked)
             return
         }
-        updateMulticastLock(req.url)
         val headers = buildMap {
             putAll(req.headers)
             req.referrer?.let { put("Referer", it) }
@@ -186,21 +209,71 @@ class PlayerController @Inject constructor(
         httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else okHttp)
             .setUserAgent(req.userAgent ?: HttpDefaults.USER_AGENT)
             .setDefaultRequestProperties(headers)
+        openSource(0, req.startPositionMs)
+    }
+
+    /** Sources the playlist settings allow; plain-HTTP mirrors are skipped unless cleartext is allowed. */
+    private fun usableSources(req: StreamRequest): List<String> =
+        req.sources.filter { req.allowCleartext || !it.startsWith("http://", ignoreCase = true) }
+
+    /** Opens source [index] of the current request; a stall watchdog moves on to the next mirror if it never starts. */
+    private fun openSource(index: Int, startPositionMs: Long = 0) {
+        val req = request ?: return
+        val sources = usableSources(req)
+        if (sources.isEmpty()) return
+        sourceIndex = index.mod(sources.size)
+        val url = sources[sourceIndex]
+        hlsFallbackTried = false
+        _current.value = req.copy(url = url)
+        _source.value = if (sources.size > 1) SourceInfo(sourceIndex, sources.size) else null
+        updateMulticastLock(url)
         val p = obtainPlayer()
-        p.setMediaItem(req.toMediaItem(), if (req.startPositionMs > 0) req.startPositionMs else C.TIME_UNSET)
+        p.setMediaItem(req.toMediaItem(url), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
+        stallJob?.cancel()
+        if (sources.size > 1) {
+            stallJob = scope.launch {
+                delay(SOURCE_STALL_MS)
+                val now = _player.value
+                if (now != null && now.playbackState != Player.STATE_READY && now.playbackState != Player.STATE_ENDED) {
+                    failoverToNextSource()
+                }
+            }
+        }
+    }
+
+    /** Tries the next CDN mirror; false once every source failed in this round. */
+    private fun failoverToNextSource(): Boolean {
+        val req = request ?: return false
+        val count = usableSources(req).size
+        if (count < 2) return false
+        failedSources++
+        if (failedSources >= count) return false
+        retryJob?.cancel()
+        openSource(sourceIndex + 1, if (req.isLive) 0L else _player.value?.currentPosition ?: 0L)
+        return true
+    }
+
+    /** User-triggered “switch line”: plays the next mirror of the current channel. */
+    fun nextSource() {
+        val req = request ?: return
+        if (usableSources(req).size < 2) return
+        retryJob?.cancel()
+        reconnect.reset()
+        failedSources = 0
+        openSource(sourceIndex + 1, if (req.isLive) 0L else _player.value?.currentPosition ?: 0L)
     }
 
     /** Re-opens the current stream with an extra side-loaded subtitle (SRT/VTT/SSA), keeping the position. */
     fun addExternalSubtitle(sub: ExternalSubtitle) {
-        val req = _current.value ?: return
+        val req = request ?: return
         val p = _player.value ?: return
         val pos = if (req.isLive) 0L else p.currentPosition
         play(req.copy(externalSubtitles = req.externalSubtitles + sub, startPositionMs = pos))
     }
 
-    fun retry() { _current.value?.let(::play) }
+    fun retry() { request?.let(::play) }
 
     /** Lets callers surface failures that happen before a stream can be opened (e.g. catch-up URL errors). */
     fun reportError(error: PlaybackError) {
@@ -236,6 +309,9 @@ class PlayerController @Inject constructor(
 
     fun stop() {
         retryJob?.cancel()
+        stallJob?.cancel()
+        request = null
+        _source.value = null
         _player.value?.stop()
         _player.value?.clearMediaItems()
         _current.value = null
@@ -254,7 +330,7 @@ class PlayerController @Inject constructor(
         val req = _current.value ?: return false
         if (hlsFallbackTried || e.errorCode !in CONTAINER_ERRORS || req.url.guessMimeType() != null) return false
         hlsFallbackTried = true
-        p.setMediaItem(req.toMediaItem(MimeTypes.APPLICATION_M3U8), if (req.startPositionMs > 0) req.startPositionMs else C.TIME_UNSET)
+        p.setMediaItem(req.toMediaItem(req.url, MimeTypes.APPLICATION_M3U8), if (req.startPositionMs > 0) req.startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
         return true
@@ -268,6 +344,9 @@ class PlayerController @Inject constructor(
             p.prepare()
             return
         }
+        // A dead or refusing CDN: move straight on to the channel's next mirror before backing off.
+        if (failoverToNextSource()) return
+        stallJob?.cancel()
         val err = classify(e)
         if (err.isRecoverable()) {
             val wait = reconnect.next()
@@ -286,6 +365,13 @@ class PlayerController @Inject constructor(
 
     private fun retryNow() {
         retryJob?.cancel()
+        val req = request
+        if (req != null && usableSources(req).size > 1) {
+            // Start a fresh round from the first mirror (the backed-off reconnect keeps its attempt count).
+            failedSources = 0
+            openSource(0, if (req.isLive) 0L else _player.value?.currentPosition ?: 0L)
+            return
+        }
         val p = _player.value ?: return
         p.prepare()
         p.playWhenReady = true
@@ -302,7 +388,7 @@ class PlayerController @Inject constructor(
         }
     }
 
-    private fun StreamRequest.toMediaItem(forcedMime: String? = null): MediaItem {
+    private fun StreamRequest.toMediaItem(url: String = this.url, forcedMime: String? = null): MediaItem {
         val meta = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(subtitle)
@@ -359,6 +445,8 @@ class PlayerController @Inject constructor(
             return reason?.trim()?.take(MAX_ERROR_TEXT)?.ifBlank { null }
         }
 
+        /** A mirror that has not started playing after this long is treated as dead when another one exists. */
+        private const val SOURCE_STALL_MS = 12_000L
         private const val MAX_ERROR_BODY = 4_096
         private const val MAX_ERROR_TEXT = 160
         private val JSON_REASON = Regex("\"(error|message|msg|detail)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")

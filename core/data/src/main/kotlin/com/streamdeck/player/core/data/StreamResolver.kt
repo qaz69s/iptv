@@ -24,6 +24,8 @@ data class ResolvedStream(
     val referrer: String?,
     val headers: Map<String, String>,
     val allowCleartext: Boolean,
+    /** CDN mirrors tried in order when [url] fails. */
+    val backupUrls: List<String> = emptyList(),
 )
 
 class StreamUnavailableException(message: String) : IllegalStateException(message)
@@ -52,6 +54,7 @@ class StreamResolver @Inject constructor(private val playlistDao: PlaylistDao, p
             referrer = c.referrer,
             headers = parseHeaders(p?.headersJson),
             allowCleartext = p?.allowCleartext ?: false,
+            backupUrls = c.backupUrls?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() && it != url }.orEmpty(),
         )
     }
 
@@ -78,7 +81,7 @@ class StreamResolver @Inject constructor(private val playlistDao: PlaylistDao, p
             xtream = xc,
             xcZone = serverZone,
         )
-        return base.copy(url = CatchupUrlBuilder.build(req))
+        return base.copy(url = CatchupUrlBuilder.build(req), backupUrls = emptyList())
     }
 
     private fun parseHeaders(json: String?): Map<String, String> = if (json.isNullOrBlank()) {

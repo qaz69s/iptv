@@ -96,6 +96,7 @@ fun PlayerScreen(
     val groups by vm.groups.collectAsStateWithLifecycle()
     val browseGroup by vm.browseGroup.collectAsStateWithLifecycle()
     val browseItems by vm.browseItems.collectAsStateWithLifecycle()
+    val source by vm.controller.source.collectAsStateWithLifecycle()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // VOD keeps the full-screen layout; live channels on a portrait phone get the detail layout of design 6.
     val fullscreen = tv || inPip || landscape || vodTitle != null
@@ -193,7 +194,7 @@ fun PlayerScreen(
             aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
             controlsVisible = overlayVisible, hint = numberBuffer.ifEmpty { gestureHint },
             gestures = gestures, onBack = onBack, castButton = castButton,
-            onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip,
+            onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip, source = source,
             modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
         )
     } else {
@@ -249,6 +250,8 @@ fun PlayerScreen(
                         onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
                         onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
                         onPip = onPip,
+                        source = source,
+                        onSwitchSource = vm.controller::nextSource,
                     )
                 }
                 StatusLayer(state, onRetry = vm.controller::retry)
