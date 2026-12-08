@@ -114,14 +114,21 @@ class M3uParser {
                 catchupSource = a["catchup-source"] ?: header?.catchupSource,
                 catchupDays = a["catchup-days"]?.toIntOrNull(),
                 timeshift = a["timeshift"]?.toIntOrNull(),
-                userAgent = userAgent ?: a["user-agent"],
-                referrer = referrer,
+                userAgent = userAgent ?: a["user-agent"] ?: a["http-user-agent"],
+                referrer = referrer ?: a["http-referer"] ?: a["http-referrer"] ?: headerReferer(a["http-header"]),
+                sourcesUrl = (a["gooodies-sources"] ?: a["sources"])?.trim()?.takeIf { it.contains("://") },
             )
         }
     }
 
     private companion object {
         const val BUFFER = 64 * 1024
+
+        /** `http-header="Referer=https://x/&Origin=..."` → the Referer value. */
+        fun headerReferer(h: String?): String? =
+            h?.split('&', '|')?.map { it.trim() }
+                ?.firstOrNull { it.startsWith("referer=", ignoreCase = true) || it.startsWith("referrer=", ignoreCase = true) }
+                ?.substringAfter('=')?.ifBlank { null }
         val TXT_GROUP = Regex("""^[^,]*,\s*#genre#\s*$""", RegexOption.IGNORE_CASE)
         val TXT_ENTRY = Regex("""^[^,]+,\s*[A-Za-z][A-Za-z0-9+.-]*://\S.*$""")
     }

@@ -3,7 +3,13 @@ package com.streamdeck.player.core.data
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.PlaylistDao
 import com.streamdeck.player.core.database.PlaylistType
+import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.network.XtreamUrls
+import com.streamdeck.player.parser.M3uParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import com.streamdeck.player.feature.catchup.CatchupRequest
 import com.streamdeck.player.feature.catchup.CatchupType
 import com.streamdeck.player.feature.catchup.CatchupUrlBuilder
@@ -14,6 +20,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,7 +39,38 @@ data class ResolvedStream(
 class StreamUnavailableException(message: String) : IllegalStateException(message)
 
 @Singleton
-class StreamResolver @Inject constructor(private val playlistDao: PlaylistDao, private val accounts: XtreamAccounts) {
+class StreamResolver @Inject constructor(
+    private val playlistDao: PlaylistDao,
+    private val accounts: XtreamAccounts,
+    http: OkHttpClient,
+) {
+    private val quickHttp: OkHttpClient by lazy { http.newBuilder().callTimeout(SOURCES_TIMEOUT_MS, TimeUnit.MILLISECONDS).build() }
+    private val mirrorCache = ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * Alternative sources listed in the channel's remote sources playlist (`gooodies-sources`), without [primary].
+     * The provider's plain URL plays its first listed source, so that entry is dropped when [primary] is not listed.
+     * Empty when the channel has no such list or it cannot be read within a few seconds.
+     */
+    suspend fun remoteMirrors(c: ChannelEntity, primary: String): List<String> {
+        val src = c.sourcesUrl ?: return emptyList()
+        val listed = mirrorCache[src] ?: withContext(Dispatchers.IO) { fetchSources(c, src) }.also { if (it.isNotEmpty()) mirrorCache[src] = it }
+        if (listed.isEmpty()) return emptyList()
+        return if (primary in listed) listed - primary else listed.drop(1)
+    }
+
+    private suspend fun fetchSources(c: ChannelEntity, src: String): List<String> = runCatching {
+        val p = playlistDao.get(c.playlistId)
+        val req = Request.Builder().url(src).header("User-Agent", c.userAgent ?: p?.userAgent ?: HttpDefaults.USER_AGENT)
+            .cleartextTag(p?.allowCleartext ?: false).build()
+        quickHttp.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use emptyList<String>()
+            val urls = mutableListOf<String>()
+            resp.body?.charStream()?.use { r -> M3uParser().parse(r) { e -> urls += e.url; urls += e.backupUrls } }
+            urls.distinct()
+        }
+    }.getOrDefault(emptyList())
+
     /** True when the channel declares catch-up via `catchup`/`catchup-days` (M3U) or `tv_archive` (Xtream). */
     fun supportsCatchup(c: ChannelEntity): Boolean = !c.catchupType.isNullOrBlank() || (c.catchupDays ?: 0) > 0
 
@@ -92,5 +131,8 @@ class StreamResolver @Inject constructor(private val playlistDao: PlaylistDao, p
         }.getOrDefault(emptyMap())
     }
 
-    private companion object { const val DEFAULT_ARCHIVE_DAYS = 1 }
+    private companion object {
+        const val DEFAULT_ARCHIVE_DAYS = 1
+        const val SOURCES_TIMEOUT_MS = 6_000L
+    }
 }

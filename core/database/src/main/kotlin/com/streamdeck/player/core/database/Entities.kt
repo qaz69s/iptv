@@ -81,6 +81,8 @@ data class ChannelEntity(
     val pending: Boolean = false,
     /** Backup sources (CDN mirrors), newline separated; tried in order after [streamUrl] fails. */
     val backupUrls: String? = null,
+    /** Remote M3U listing alternative sources, fetched when the channel starts playing. */
+    val sourcesUrl: String? = null,
 )
 
 @Fts4(contentEntity = ChannelEntity::class)

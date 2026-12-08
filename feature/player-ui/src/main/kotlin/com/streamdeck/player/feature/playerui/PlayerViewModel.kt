@@ -185,7 +185,15 @@ class PlayerViewModel @Inject constructor(
     private suspend fun playLive(c: ChannelEntity) {
         _channel.value = c
         _catchup.value = null
-        start(c.name, c.logoUrl, resolver.resolve(c), live = true, startPositionMs = 0)
+        val stream = resolver.resolve(c)
+        start(c.name, c.logoUrl, stream, live = true, startPositionMs = 0)
+        // Providers listing alternative sources remotely: start on the default line at once, add the rest when known.
+        if (c.sourcesUrl != null) {
+            viewModelScope.launch {
+                val mirrors = resolver.remoteMirrors(c, stream.url)
+                if (mirrors.isNotEmpty() && _channel.value?.id == c.id) controller.addMirrors(stream.url, mirrors)
+            }
+        }
         settingsRepo.setLastChannel(c.playlistId, c.uniqueKey)
         library.recordWatch(c)
     }

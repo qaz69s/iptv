@@ -17,6 +17,8 @@ data class M3uEntry(
     val referrer: String? = null,
     /** Backup sources (CDN mirrors) of the same channel, tried in order when [url] fails. */
     val backupUrls: List<String> = emptyList(),
+    /** Remote M3U listing this channel's alternative sources (`gooodies-sources` / `sources` attribute), read at play time. */
+    val sourcesUrl: String? = null,
 )
 
 /** Header-level info from the #EXTM3U line. */

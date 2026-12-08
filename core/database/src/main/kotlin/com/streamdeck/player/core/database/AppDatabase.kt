@@ -20,7 +20,7 @@ import javax.inject.Singleton
         ProgramEntity::class, ProgramFts::class, EpgChannelEntity::class, EpgMappingEntity::class, ReminderEntity::class,
         VodCategoryEntity::class, VodItemEntity::class, SeriesEntity::class, VodProgressEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,7 +38,7 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun db(@ApplicationContext ctx: Context): AppDatabase =
-        Room.databaseBuilder(ctx, AppDatabase::class.java, "streamdeck.db").addMigrations(MIGRATION_1_2).build()
+        Room.databaseBuilder(ctx, AppDatabase::class.java, "streamdeck.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 
     @Provides fun playlistDao(db: AppDatabase) = db.playlistDao()
 
@@ -57,5 +57,12 @@ object DatabaseModule {
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE channel ADD COLUMN backupUrls TEXT")
+    }
+}
+
+/** v3: channel.sourcesUrl (remote list of a channel's alternative sources). */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE channel ADD COLUMN sourcesUrl TEXT")
     }
 }

@@ -187,6 +187,7 @@ class PlaylistRepository @Inject constructor(
                 streamUrl = e.url, tvgId = e.tvgId, tvgName = e.tvgName, number = e.number,
                 catchupType = e.catchup, catchupSource = e.catchupSource, catchupDays = e.catchupDays,
                 userAgent = e.userAgent, referrer = e.referrer, sortOrder = order, importOrder = order++, pending = true,
+                sourcesUrl = e.sourcesUrl,
             )
             if (order % BATCH == 0) onProgress(order)
         }

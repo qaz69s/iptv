@@ -30,4 +30,12 @@ class StreamSourcesTest {
         assertEquals(listOf("http://b/1.m3u8"), list[0].backupUrls)
         assertEquals("CCTV2", list[1].name)
     }
+
+    @Test fun sourcesAttributeAndHeaders() {
+        val list = mutableListOf<M3uEntry>()
+        val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"A\" gooodies-sources=\"https://h/sources.m3u?x=1\" http-header=\"Referer=https://r/\",A\nhttps://h/tv.m3u\n"
+        M3uParser().parse(StringReader(m3u)) { list += it }
+        assertEquals("https://h/sources.m3u?x=1", list.single().sourcesUrl)
+        assertEquals("https://r/", list.single().referrer)
+    }
 }

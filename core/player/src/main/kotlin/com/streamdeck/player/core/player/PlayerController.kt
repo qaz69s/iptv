@@ -88,6 +88,11 @@ class PlayerController @Inject constructor(
     /** Sources already tried since the last good playback, so a failing channel stops after one round. */
     private var failedSources = 0
     private var stallJob: Job? = null
+    private var stutterSwitches = 0
+    private val rebuffers = ArrayDeque<Long>()
+
+    /** True once the current source has played, so later buffering counts as a rebuffer. */
+    private var startedPlaying = false
 
     private var config = PlayerConfig()
     private var builtWith: PlayerConfig? = null
@@ -161,6 +166,9 @@ class PlayerController @Inject constructor(
                 reconnect.reset()
                 failedSources = 0
                 stallJob?.cancel()
+                startedPlaying = true
+            } else if (playbackState == Player.STATE_BUFFERING && startedPlaying) {
+                onRebuffer()
             }
             publish()
         }
@@ -188,6 +196,7 @@ class PlayerController @Inject constructor(
         _source.value = null
         request = req
         failedSources = 0
+        stutterSwitches = 0
         if (!allowMetered && network.isMetered()) {
             _current.value = req
             _player.value?.stop()
@@ -224,6 +233,8 @@ class PlayerController @Inject constructor(
         sourceIndex = index.mod(sources.size)
         val url = sources[sourceIndex]
         hlsFallbackTried = false
+        startedPlaying = false
+        rebuffers.clear()
         _current.value = req.copy(url = url)
         _source.value = if (sources.size > 1) SourceInfo(sourceIndex, sources.size) else null
         updateMulticastLock(url)
@@ -253,6 +264,42 @@ class PlayerController @Inject constructor(
         retryJob?.cancel()
         openSource(sourceIndex + 1, if (req.isLive) 0L else _player.value?.currentPosition ?: 0L)
         return true
+    }
+
+    /**
+     * Adds mirrors learned after playback started (a provider's remote sources list) to the request whose primary
+     * source is [primary]; the playing source keeps going.
+     */
+    fun addMirrors(primary: String, mirrors: List<String>) {
+        val req = request ?: return
+        if (req.url != primary) return
+        val merged = (req.backupUrls + mirrors).distinct().filter { it != req.url }
+        if (merged == req.backupUrls) return
+        val updated = req.copy(backupUrls = merged)
+        request = updated
+        val count = usableSources(updated).size
+        _source.value = if (count > 1) SourceInfo(sourceIndex.coerceAtMost(count - 1), count) else null
+    }
+
+    /**
+     * Live streams that keep rebuffering (or fall out of the live window) on one source are switched to the next
+     * mirror, at most once per other mirror for each channel start, so a channel never cycles forever.
+     */
+    private fun onRebuffer(): Boolean {
+        val req = request ?: return false
+        val count = usableSources(req).size
+        if (!req.isLive || count < 2 || stutterSwitches >= count - 1) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        rebuffers.addLast(now)
+        while (rebuffers.isNotEmpty() && now - rebuffers.first() > STUTTER_WINDOW_MS) rebuffers.removeFirst()
+        if (rebuffers.size >= STUTTER_LIMIT) {
+            rebuffers.clear()
+            stutterSwitches++
+            retryJob?.cancel()
+            openSource(sourceIndex + 1)
+            return true
+        }
+        return false
     }
 
     /** User-triggered “switch line”: plays the next mirror of the current channel. */
@@ -340,6 +387,8 @@ class PlayerController @Inject constructor(
         val p = _player.value ?: return
         if (tryHlsFallback(e, p)) return
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            // A broken live playlist (media sequence jumping ahead) lands here over and over: count it as a stutter.
+            if (startedPlaying && onRebuffer()) return
             p.seekToDefaultPosition()
             p.prepare()
             return
@@ -447,6 +496,10 @@ class PlayerController @Inject constructor(
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
         private const val SOURCE_STALL_MS = 12_000L
+
+        /** This many rebuffers (or live-window falls) within [STUTTER_WINDOW_MS] move a live channel to its next mirror. */
+        private const val STUTTER_LIMIT = 4
+        private const val STUTTER_WINDOW_MS = 60_000L
         private const val MAX_ERROR_BODY = 4_096
         private const val MAX_ERROR_TEXT = 160
         private val JSON_REASON = Regex("\"(error|message|msg|detail)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
