@@ -16,12 +16,17 @@ data class StreamRequest(
     val allowCleartext: Boolean = true,
     /** CDN mirrors of [url]; the player switches to the next one when the current source fails or stalls. */
     val backupUrls: List<String> = emptyList(),
+    /** Index into [sources] to open first (the channel's remembered line). */
+    val startIndex: Int = 0,
 ) {
     val sources: List<String> get() = (listOf(url) + backupUrls).distinct()
 }
 
 /** Which of the channel's sources is playing: [index] is 0-based, [count] > 1 only for channels with CDN mirrors. */
 data class SourceInfo(val index: Int, val count: Int)
+
+/** A source of a multi-line request reached playback; [primary] is the request's own [StreamRequest.url]. */
+data class ReadySource(val primary: String, val url: String, val index: Int)
 
 /** Typed failure reasons; the UI maps them to localized strings (spec §4.3 “明确原因”). */
 sealed interface PlaybackError {

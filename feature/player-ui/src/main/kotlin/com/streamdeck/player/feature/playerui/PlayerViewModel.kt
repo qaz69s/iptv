@@ -180,15 +180,39 @@ class PlayerViewModel @Inject constructor(
     val numberInput: StateFlow<String> = _numberInput.asStateFlow()
     private var numberJob: Job? = null
 
+    /** Primary URL of the live channel now playing; lines that start playing under it are remembered per channel. */
+    private var livePrimary: String? = null
+    private var liveChannel: ChannelEntity? = null
+
+    init {
+        viewModelScope.launch {
+            controller.readySource.collect { r ->
+                val c = liveChannel ?: return@collect
+                if (r.primary != livePrimary) return@collect
+                settingsRepo.setPreferredLine(c.playlistId, c.uniqueKey, SourceLines.encode(r.index, r.url))
+            }
+        }
+    }
+
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
         _channel.value = c
         _catchup.value = null
         val stream = resolver.resolve(c)
-        start(c.name, c.logoUrl, stream, live = true, startPositionMs = 0)
+        val pref = settingsRepo.preferredLine(c.playlistId, c.uniqueKey)
+        // A remembered line from the remote list needs that list first (cached after the first fetch).
+        val remote = if (c.sourcesUrl != null && pref != null) resolver.remoteMirrors(c, stream.url) else null
+        if (_channel.value?.id != c.id) return
+        val all = (listOf(stream.url) + stream.backupUrls + remote.orEmpty()).distinct()
+        livePrimary = stream.url
+        liveChannel = c
+        start(
+            c.name, c.logoUrl, stream.copy(backupUrls = all.drop(1)), live = true, startPositionMs = 0,
+            startIndex = SourceLines.pick(pref, all),
+        )
         // Providers listing alternative sources remotely: start on the default line at once, add the rest when known.
-        if (c.sourcesUrl != null) {
+        if (c.sourcesUrl != null && remote == null) {
             viewModelScope.launch {
                 val mirrors = resolver.remoteMirrors(c, stream.url)
                 if (mirrors.isNotEmpty() && _channel.value?.id == c.id) controller.addMirrors(stream.url, mirrors)
@@ -205,15 +229,16 @@ class PlayerViewModel @Inject constructor(
             return
         }
         _catchup.value = CatchupWindow(startMs, endMs)
+        livePrimary = null
         start(c.name, c.logoUrl, stream, live = false, startPositionMs = 0)
     }
 
-    private fun start(title: String, logo: String?, s: ResolvedStream, live: Boolean, startPositionMs: Long) {
+    private fun start(title: String, logo: String?, s: ResolvedStream, live: Boolean, startPositionMs: Long, startIndex: Int = 0) {
         controller.play(
             StreamRequest(
                 url = s.url, title = title, artworkUrl = logo, userAgent = s.userAgent, referrer = s.referrer,
                 headers = s.headers, isLive = live, startPositionMs = startPositionMs, allowCleartext = s.allowCleartext,
-                backupUrls = s.backupUrls,
+                backupUrls = s.backupUrls, startIndex = startIndex,
             ),
         )
     }

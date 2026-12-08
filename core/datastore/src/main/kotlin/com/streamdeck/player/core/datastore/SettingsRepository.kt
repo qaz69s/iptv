@@ -50,6 +50,13 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         store.edit { it[K.lastPlaylist] = playlistId; it[K.lastKey] = uniqueKey }
     }
 
+    /** The line (mirror) last seen working on a channel, as written by [setPreferredLine]; null = its first line. */
+    suspend fun preferredLine(playlistId: Long, uniqueKey: String): String? = store.data.first()[lineKey(playlistId, uniqueKey)]
+    suspend fun setPreferredLine(playlistId: Long, uniqueKey: String, value: String?) {
+        store.edit { if (value == null) it.remove(lineKey(playlistId, uniqueKey)) else it[lineKey(playlistId, uniqueKey)] = value }
+    }
+    private fun lineKey(playlistId: Long, uniqueKey: String) = stringPreferencesKey("line:$playlistId:$uniqueKey")
+
     suspend fun savePin(hash: String, salt: String) {
         store.edit { it[K.pinHash] = hash; it[K.pinSalt] = salt; it[K.pinFailed] = 0; it[K.pinLockout] = 0L }
     }

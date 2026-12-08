@@ -81,6 +81,10 @@ class PlayerController @Inject constructor(
     /** Active source of a channel with CDN mirrors; null for single-source streams. */
     val source: StateFlow<SourceInfo?> = _source.asStateFlow()
 
+    private val _readySource = kotlinx.coroutines.flow.MutableSharedFlow<ReadySource>(extraBufferCapacity = 4)
+    /** Emitted each time a source of a multi-line request starts playing (used to remember the working line). */
+    val readySource: kotlinx.coroutines.flow.SharedFlow<ReadySource> = _readySource
+
     /** The request as the caller made it, with every source; [current] carries the one in use. */
     private var request: StreamRequest? = null
     private var sourceIndex = 0
@@ -166,6 +170,12 @@ class PlayerController @Inject constructor(
                 reconnect.reset()
                 failedSources = 0
                 stallJob?.cancel()
+                if (!startedPlaying) {
+                    request?.let { r ->
+                        val sources = usableSources(r)
+                        if (sources.size > 1) _readySource.tryEmit(ReadySource(r.url, sources[sourceIndex.mod(sources.size)], sourceIndex))
+                    }
+                }
                 startedPlaying = true
             } else if (playbackState == Player.STATE_BUFFERING && startedPlaying) {
                 onRebuffer()
@@ -218,7 +228,7 @@ class PlayerController @Inject constructor(
         httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else okHttp)
             .setUserAgent(req.userAgent ?: HttpDefaults.USER_AGENT)
             .setDefaultRequestProperties(headers)
-        openSource(0, req.startPositionMs)
+        openSource(req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0)), req.startPositionMs)
     }
 
     /** Sources the playlist settings allow; plain-HTTP mirrors are skipped unless cleartext is allowed. */
