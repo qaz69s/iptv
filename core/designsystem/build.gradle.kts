@@ -39,6 +39,7 @@ dependencies {
     api(project(":core:datastore"))
     implementation(libs.tv.material)
     implementation(libs.coil.compose)
+    implementation(libs.androidx.palette)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)

@@ -62,7 +62,7 @@ class MainActivity : FragmentActivity() {
                 val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            StreamDeckTheme(mode = s.theme, accentIndex = s.accentIndex, fontScale = s.fontScale) { AppNav() }
+            StreamDeckTheme(mode = s.theme, accentIndex = s.accentIndex, fontScale = s.fontScale, logoShape = s.logoShape) { AppNav() }
         }
         if (savedInstanceState == null) handleIntent(intent)
     }

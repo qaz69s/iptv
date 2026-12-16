@@ -9,6 +9,9 @@ enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL, STRETCH, ORIGINAL }
 enum class ChannelViewMode { LIST, GRID, COMPACT }
 enum class ChannelSort { DEFAULT, NAME, NUMBER, CUSTOM }
 
+/** Shape of the channel logo plate everywhere it is shown. */
+enum class LogoShape { ROUNDED, SQUARE, CIRCLE }
+
 @Serializable
 data class SubtitleStyle(
     val scale: Float = 1f,
@@ -38,6 +41,7 @@ data class AppSettings(
     val channelSort: ChannelSort = ChannelSort.DEFAULT,
     val lockSettings: Boolean = false,
     val lockEditor: Boolean = false,
+    val logoShape: LogoShape = LogoShape.ROUNDED,
 )
 
 data class LastChannel(val playlistId: Long, val uniqueKey: String)

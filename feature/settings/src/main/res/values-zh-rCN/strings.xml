@@ -108,4 +108,8 @@
     <string name="playlist_summary">%1$s · %2$d 频道 · %3$s更新</string>
     <string name="playlists_card">播放列表</string>
     <string name="decoder_hw_short">硬解优先</string>
+    <string name="logo_shape">台标形状</string>
+    <string name="logo_shape_rounded">圆角矩形</string>
+    <string name="logo_shape_square">方形</string>
+    <string name="logo_shape_circle">圆形</string>
 </resources>

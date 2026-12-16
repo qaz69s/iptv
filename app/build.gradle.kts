@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.hilt.work)
     implementation(libs.androidx.fragment)
     implementation(libs.coil.compose)
+    implementation(libs.coil.svg)
     debugImplementation(libs.leakcanary)
 
     testImplementation(libs.junit5.api)

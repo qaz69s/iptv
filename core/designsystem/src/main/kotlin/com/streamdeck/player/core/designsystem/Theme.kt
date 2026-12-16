@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.streamdeck.player.core.datastore.LogoShape
 import com.streamdeck.player.core.datastore.ThemeMode
 
 /** Accent choices; index 0 (teal) is the StreamDeck brand colour. */
@@ -170,6 +171,7 @@ fun StreamDeckTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
     accentIndex: Int = 0,
     fontScale: Float = 1f,
+    logoShape: LogoShape = LogoShape.ROUNDED,
     content: @Composable () -> Unit,
 ) {
     val accent = AccentColors.getOrElse(accentIndex) { AccentColors.first() }
@@ -215,6 +217,7 @@ fun StreamDeckTheme(
         LocalDensity provides Density(density.density * ui, density.fontScale * fontScale),
         LocalSdPalette provides palette,
         LocalNowTicker provides now,
+        LocalLogoShape provides logoShape,
     ) {
         MaterialTheme(colorScheme = scheme, typography = SdTypography, shapes = SdShapes, content = content)
     }

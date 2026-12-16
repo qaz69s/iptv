@@ -1,6 +1,10 @@
 package com.streamdeck.player.core.designsystem
 
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.text.format.DateFormat
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +35,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +71,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
+import com.streamdeck.player.core.datastore.LogoShape
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Date
 import kotlin.math.abs
 
@@ -196,36 +204,53 @@ fun SdProgress(progress: Float, modifier: Modifier = Modifier, height: Dp = 3.dp
 
 // ---------------------------------------------------------------- logo
 
+/** Calm, muted placeholder tones (shown before / without a logo); white initials stay readable on all of them. */
 private val LOGO_COLORS = listOf(
-    Color(0xFF2257D6), Color(0xFFB4152E), Color(0xFF13926B), Color(0xFF6B3FD4),
-    Color(0xFF0F2D5C), Color(0xFFD4520F), Color(0xFF1F6FD6), Color(0xFF8A1E5E),
+    Color(0xFF3A4A6B), Color(0xFF5B4A6E), Color(0xFF2F5D5A), Color(0xFF6B4F3F),
+    Color(0xFF4A5568), Color(0xFF3F5B78), Color(0xFF6A4552), Color(0xFF4B5E46),
 )
 
-private val INITIALS_SPLIT = Regex("[\\s_\\-|·.]+")
-
-/** Short label for the placeholder block: initials or the first word (“Sky Sports F1” → “SKY”). */
-fun logoInitials(name: String): String {
-    val words = name.trim().split(INITIALS_SPLIT).filter { it.isNotBlank() }
-    if (words.isEmpty()) return "TV"
-    val first = words.first().filter { it.isLetterOrDigit() }
-    return if (first.length in 2..4) first.uppercase() else words.take(3).mapNotNull { it.firstOrNull { c -> c.isLetterOrDigit() } }.joinToString("").uppercase().ifEmpty { "TV" }
-}
-
-/** Deterministic placeholder colour per channel name. */
+/** Deterministic, muted placeholder colour per channel name. */
 fun logoColor(name: String): Color = LOGO_COLORS[abs(name.hashCode()) % LOGO_COLORS.size]
 
 /**
- * Channel logo on a coloured rounded block. Without a logo (or while it loads / when it fails) the block shows the
- * channel initials, so lists never show empty holes. Requests are down-sampled to the displayed size (spec §5).
+ * Channel logo on a rounded / square / circular plate ([LocalLogoShape], chosen in settings; [corner] is used for the
+ * rounded shape). Without a logo (or while it loads / when it fails) the plate shows the channel initials on a muted
+ * colour, so lists never show empty holes. Once the logo has loaded, the plate takes a colour derived from the image
+ * (see [computeLogoPlate]), cached per URL. Requests are down-sampled to the displayed size (spec §5); SVG logos are
+ * rasterised by the app's ImageLoader at that size.
  */
 @Composable
 fun ChannelLogo(url: String?, name: String, size: Dp, modifier: Modifier = Modifier, corner: Dp = size / 5) {
     val ctx = LocalContext.current
-    var loaded by remember(url) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(corner)
+    val key = url?.takeIf { it.isNotBlank() }
+    var loaded by remember(key) { mutableStateOf(false) }
+    var plate by remember(key) { mutableStateOf(key?.let { LogoColorCache.get(it) }) }
+    var decoded by remember(key) { mutableStateOf<Bitmap?>(null) }
+    val logoShape = LocalLogoShape.current
+    val shape = when (logoShape) {
+        LogoShape.CIRCLE -> CircleShape
+        LogoShape.SQUARE -> RoundedCornerShape(size * 0.06f)
+        LogoShape.ROUNDED -> RoundedCornerShape(corner)
+    }
+    val inset = if (logoShape == LogoShape.CIRCLE) size * 0.17f else size / 10
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val placeholder = remember(name) { logoColor(name) }
+    val target = if (loaded) plate ?: placeholder else placeholder
+    val bg by animateColorAsState(target, animationSpec = tween(220), label = "logoPlate")
+
+    LaunchedEffect(decoded) {
+        val bmp = decoded ?: return@LaunchedEffect
+        if (key == null || plate != null) return@LaunchedEffect
+        val c = withContext(Dispatchers.Default) { runCatching { computeLogoPlate(bmp) }.getOrNull() }
+        if (c != null) {
+            LogoColorCache.put(key, c)
+            plate = c
+        }
+    }
+
     Box(
-        modifier.size(size).clip(shape).background(remember(name) { logoColor(name) }, shape).semantics { contentDescription = name },
+        modifier.size(size).clip(shape).background(bg, shape).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         if (!loaded) {
@@ -235,13 +260,22 @@ fun ChannelLogo(url: String?, name: String, size: Dp, modifier: Modifier = Modif
                 fontSize = (size.value * if (label.length > 3) 0.22f else 0.28f).sp,
             )
         }
-        if (!url.isNullOrBlank()) {
+        if (key != null) {
+            val request = remember(key, px) {
+                // Software bitmap so Palette can read the pixels.
+                ImageRequest.Builder(ctx).data(key).size(px).allowHardware(false).crossfade(false).build()
+            }
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(url).size(px).crossfade(false).build(),
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                onState = { s -> loaded = s is AsyncImagePainter.State.Success },
-                modifier = Modifier.padding(size / 10).size(size),
+                onState = { s ->
+                    loaded = s is AsyncImagePainter.State.Success
+                    if (s is AsyncImagePainter.State.Success && plate == null) {
+                        decoded = (s.result.drawable as? BitmapDrawable)?.bitmap
+                    }
+                },
+                modifier = Modifier.padding(inset).size(size),
             )
         }
     }

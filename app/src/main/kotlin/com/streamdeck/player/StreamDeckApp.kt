@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.streamdeck.player.core.data.BackgroundWork
@@ -49,6 +50,8 @@ class StreamDeckApp : Application(), Configuration.Provider, ImageLoaderFactory 
     override fun newImageLoader(): ImageLoader {
         val lowRam = getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
         return ImageLoader.Builder(this)
+            // ~10% of playlist logos are .svg; rasterised by Coil at the requested (display) size.
+            .components { add(SvgDecoder.Factory()) }
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (lowRam) 0.08 else 0.15).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("logos")).maxSizeBytes(if (lowRam) 32L shl 20 else 128L shl 20).build() }
             .crossfade(!lowRam)

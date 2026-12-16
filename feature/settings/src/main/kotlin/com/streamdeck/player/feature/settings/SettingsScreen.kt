@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -81,6 +82,7 @@ import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.BufferProfile
 import com.streamdeck.player.core.datastore.DecoderMode
 import com.streamdeck.player.core.datastore.LocaleStore
+import com.streamdeck.player.core.datastore.LogoShape
 import com.streamdeck.player.core.datastore.ThemeMode
 import com.streamdeck.player.core.designsystem.AccentColors
 import com.streamdeck.player.core.designsystem.FocusSurface
@@ -226,6 +228,11 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                         pick(theme, themeOpts, s.theme) { v -> vm.update { it.copy(theme = v as ThemeMode) } }
                     }
                     AccentRow(s.accentIndex) { i -> vm.update { it.copy(accentIndex = i) } }
+                    val logoShape = stringResource(R.string.logo_shape)
+                    val logoShapeOpts = LogoShape.entries.map { Choice<Any>(it, stringResource(it.label())) }
+                    SettingsRow(logoShape, icon = Icons.Default.CropSquare, tint = p.hueBlue, value = stringResource(s.logoShape.label())) {
+                        pick(logoShape, logoShapeOpts, s.logoShape) { v -> vm.update { it.copy(logoShape = v as LogoShape) } }
+                    }
                     val font = stringResource(R.string.font_size)
                     SettingsRow(font, icon = Icons.Default.FormatSize, tint = p.hueBlue, value = "${(s.fontScale * 100).roundToInt()}%") {
                         pick(font, FONT_SCALES.map { Choice<Any>(it, "${(it * 100).roundToInt()}%") }, s.fontScale) { v -> vm.update { it.copy(fontScale = v as Float) } }
@@ -375,6 +382,12 @@ private fun ThemeMode.label() = when (this) {
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
     ThemeMode.AMOLED -> R.string.theme_amoled
+}
+
+private fun LogoShape.label() = when (this) {
+    LogoShape.ROUNDED -> R.string.logo_shape_rounded
+    LogoShape.SQUARE -> R.string.logo_shape_square
+    LogoShape.CIRCLE -> R.string.logo_shape_circle
 }
 
 private fun DecoderMode.label() = when (this) {
