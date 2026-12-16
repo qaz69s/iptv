@@ -231,9 +231,10 @@ private fun VodControls(player: Player, tv: Boolean, onInteraction: () -> Unit) 
 }
 
 @Composable
-fun BoxScope.StatusLayer(state: PlaybackState, onRetry: () -> Unit) {
+fun BoxScope.StatusLayer(state: PlaybackState, onRetry: () -> Unit, connecting: Boolean = false) {
     when (state) {
-        PlaybackState.Buffering -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+        // While the first picture is on its way the connecting poster shows its own spinner.
+        PlaybackState.Buffering -> if (!connecting) CircularProgressIndicator(Modifier.align(Alignment.Center))
         is PlaybackState.Reconnecting -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator()
             Text(
@@ -305,4 +306,49 @@ internal fun SourceChip(source: SourceInfo?, onClick: () -> Unit) {
             .clickable(onClickLabel = stringResource(R.string.switch_source), onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     )
+}
+
+/**
+ * True until this player has drawn its first picture (opening a channel), so the black wait shows the channel's logo
+ * and "正在连接" instead. Zapping keeps the last frame, so only the very first picture counts.
+ */
+@Composable
+fun rememberConnecting(player: androidx.media3.common.Player?): Boolean {
+    var connecting by androidx.compose.runtime.remember(player) {
+        androidx.compose.runtime.mutableStateOf(
+            player != null && player.videoSize == androidx.media3.common.VideoSize.UNKNOWN &&
+                player.playbackState != androidx.media3.common.Player.STATE_READY,
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(player) {
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { connecting = false }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_READY) connecting = false
+            }
+        }
+        player?.addListener(l)
+        onDispose { player?.removeListener(l) }
+    }
+    return connecting
+}
+
+/** Logo, spinner and "正在连接…" over the black video while a channel opens. */
+@Composable
+fun BoxScope.ConnectingPoster(channel: ChannelEntity?, compact: Boolean = false) {
+    Column(
+        Modifier.align(Alignment.Center),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        channel?.let {
+            com.streamdeck.player.core.designsystem.ChannelLogo(
+                it.logoUrl, it.name,
+                if (compact) com.streamdeck.player.core.designsystem.LogoSize.Header else com.streamdeck.player.core.designsystem.LogoSize.Hero,
+            )
+        }
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+            Text(stringResource(R.string.connecting), color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(start = 8.dp))
+        }
+    }
 }

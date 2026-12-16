@@ -82,10 +82,24 @@ private const val TIMESHIFT_STEP_MS = 60_000L
 /** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
 private const val LIVE_BACK_STEP_MS = 25_000L
 private const val TV_HOLD_SPEED = 2f
-/** Fraction of the screen height a drag needs to reach the smallest preview size. */
+/** Fraction of the page height a drag needs to reach the smallest preview size. */
 private const val MINIMIZE_FULL_DRAG = 0.6f
 private const val MINIMIZE_MAX_SHRINK = 0.55f
-private const val MINIMIZE_MAX_FADE = 0.3f
+
+/** How far a minimise drag has gone, 0..1. */
+internal fun minimizeProgress(drag: Float, pageHeight: Float): Float =
+    (drag / (pageHeight * MINIMIZE_FULL_DRAG).coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+/** Scale of the video while it is dragged down: it follows the finger and shrinks towards the right edge (YouTube). */
+internal fun minimizeScale(drag: Float, pageHeight: Float): Float = 1f - minimizeProgress(drag, pageHeight) * MINIMIZE_MAX_SHRINK
+
+/** Portrait video position in window pixels (unscaled), written by the portrait layout. */
+internal class VideoGeometry {
+    var left = 0f
+    var top = 0f
+    var width = 0f
+    var pageHeight = 0f
+}
 /** Remote colour keys (no named constant in Compose's Key). */
 private val KEY_RED = Key(android.view.KeyEvent.KEYCODE_PROG_RED)
 private val KEY_GREEN = Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)
@@ -167,7 +181,7 @@ fun PlayerScreen(
     KeepScreenOn(activity, state is PlaybackState.Playing)
     Immersive(activity, fullscreen || transition.hideBars)
     OrientationReset(activity)
-    RotationWindowStyle(activity, transition.active)
+    RotationWindowStyle(activity, active = !tv)
     PortraitLockRelease(activity, portraitLock && !landscape && !tv) {
         portraitLock = false
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -200,13 +214,13 @@ fun PlayerScreen(
         if (canMinimize) vm.minimize()
         onBack()
     }
-    val screenPx = with(LocalDensity.current) {
-        val cfg = LocalConfiguration.current
-        Size(cfg.screenWidthDp.dp.toPx(), cfg.screenHeightDp.dp.toPx())
-    }
-    // Drag down: the mini player appears where the finger let go (it then settles in the nearest corner).
-    val minimizeAt: (Offset) -> Unit = { at ->
-        vm.minimize((at.x / screenPx.width).coerceIn(0f, 1f), (at.y / screenPx.height).coerceIn(0f, 1f))
+    // Where the portrait video sits (window px), so the mini window can start exactly where the shrunk video is.
+    val videoGeometry = remember { VideoGeometry() }
+    // Drag down: the mini window takes over at the shrunk video's position and glides to its corner.
+    val minimizeAt: (Offset) -> Unit = { _ ->
+        val g = videoGeometry
+        val s = minimizeScale(minimizeDrag, g.pageHeight)
+        vm.minimize(fromX = g.left + g.width * (1f - s), fromY = g.top + minimizeDrag, fromWidth = g.width * s)
         onBack()
     }
     BackHandler {
@@ -339,17 +353,8 @@ fun PlayerScreen(
                 controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
                 gestures = gestures, onBack = leave, castButton = castButton,
                 onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
-                modifier = Modifier
-                    .graphicsLayer {
-                        // Follows the finger 1:1 while dragging down and shrinks towards the right, like YouTube.
-                        val progress = (minimizeDrag / (size.height * MINIMIZE_FULL_DRAG).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(1f, 0f)
-                        translationY = minimizeDrag
-                        scaleX = 1f - progress * MINIMIZE_MAX_SHRINK
-                        scaleY = scaleX
-                        alpha = 1f - progress * MINIMIZE_MAX_FADE
-                    }
-                    .focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
+                minimizeDrag = minimizeDrag, geometry = videoGeometry, fadeInPage = vm.openedFromMini,
+                modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
             )
         } else {
             Box(
@@ -416,7 +421,9 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    StatusLayer(state, onRetry = vm.controller::retry)
+                    val connecting = rememberConnecting(player)
+                    if (connecting) ConnectingPoster(channel)
+                    StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
                     if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
                     if (tv) {
                         TvSchedulePanel(
@@ -593,7 +600,14 @@ private fun RotationWindowStyle(activity: Activity?, active: Boolean) {
         val previousBackground = w.decorView.background
         val previousRotation = w.attributes.rotationAnimation
         w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
-        w.attributes = w.attributes.also { it.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE }
+        // No tilted rotation animation: the picture switches straight to landscape / portrait.
+        w.attributes = w.attributes.also {
+            it.rotationAnimation = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+            } else {
+                WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+            }
+        }
         onDispose {
             w.setBackgroundDrawable(previousBackground)
             w.attributes = w.attributes.also { it.rotationAnimation = previousRotation }
@@ -669,7 +683,11 @@ private fun RequestNotificationPermission(ctx: Context) {
  */
 @Composable
 private fun PlaybackLifecycle(vm: PlayerViewModel, backgroundPlayback: Boolean) {
-    val owner = LocalLifecycleOwner.current
+    // The activity's lifecycle, not the nav entry's: leaving the screen (shrinking into the mini window) also stops
+    // the entry, and that must not pause playback — the mini window keeps whatever state it had.
+    val ctx = LocalContext.current
+    val entryOwner = LocalLifecycleOwner.current
+    val owner = remember(ctx, entryOwner) { (ctx.findActivity() as? androidx.lifecycle.LifecycleOwner) ?: entryOwner }
     val bg by rememberUpdatedState(backgroundPlayback)
     DisposableEffect(owner) {
         var pausedByLifecycle = false

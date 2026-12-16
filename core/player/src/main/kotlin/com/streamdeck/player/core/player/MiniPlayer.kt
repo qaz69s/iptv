@@ -12,25 +12,37 @@ import javax.inject.Singleton
  */
 @Singleton
 class MiniPlayer @Inject constructor() {
-    /** [dropX] / [dropY]: where the finger let go, as fractions of the screen; the mini window appears there. */
+    /**
+     * [fromX] / [fromY] / [fromWidth]: where the video was on screen (window pixels) when the player was shrunk, so the
+     * mini window starts exactly there and glides to its corner. NaN = no position (BACK), it just appears.
+     */
     data class Info(
         val channelId: Long,
         val title: String,
         val subtitle: String?,
         val logoUrl: String?,
-        val dropX: Float = 1f,
-        val dropY: Float = 1f,
+        val fromX: Float = Float.NaN,
+        val fromY: Float = Float.NaN,
+        val fromWidth: Float = Float.NaN,
     )
+
+    /** Set while the mini window grows back into the player, so the player screen opens without its own transition. */
+    @Volatile
+    var expanding: Boolean = false
 
     private val _info = MutableStateFlow<Info?>(null)
     val info: StateFlow<Info?> = _info.asStateFlow()
 
     fun minimize(info: Info) { _info.value = info }
 
-    fun clear() { _info.value = null }
+    fun clear() {
+        expanding = false
+        _info.value = null
+    }
 
     /** Leaves the mini bar; true when [channelId] is the minimised live channel, so its stream can be kept as is. */
     fun takeOver(channelId: Long): Boolean {
+        expanding = false
         val i = _info.value
         _info.value = null
         return i?.channelId == channelId

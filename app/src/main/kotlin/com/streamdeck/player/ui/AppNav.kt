@@ -1,5 +1,18 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.ui
 
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import com.streamdeck.player.feature.playerui.MINI_PLAYER_LIST_INSET
+import com.streamdeck.player.core.designsystem.LocalMiniPlayerInset
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -239,8 +252,11 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val miniInfo by root.mini.info.collectAsStateWithLifecycle()
             val sharedPlayer by root.controller.playerFlow.collectAsStateWithLifecycle()
             val onPlayer = current == Routes.PLAYER || current == Routes.VOD_PLAYER || current == Routes.CATCHUP_PLAYER
-            Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize())
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
+            // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
+            CompositionLocalProvider(LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp) {
+                Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize(), mini = root.mini)
+            }
             if (showTabs) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     // Banner only on browsing tabs — never on the player (spec §4.10).
@@ -253,9 +269,13 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                 MiniPlayerBar(
                     info = i,
                     player = sharedPlayer,
-                    onExpand = { nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true } },
+                    onExpand = {
+                        root.mini.expanding = true
+                        nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true }
+                    },
                     onClose = { root.mini.clear(); root.controller.stop() },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
+                    expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
                     insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
                 )
             }
@@ -275,9 +295,20 @@ private fun Graph(
     gate: PinGate,
     lockEditor: Boolean,
     modifier: Modifier,
+    mini: MiniPlayer? = null,
 ) {
     val manage = { gate.runUnlocked(lockEditor) { nav.navigate(Routes.MANAGE) } }
-    NavHost(nav, startDestination = if (onboarded) home else Routes.ONBOARDING, modifier = modifier) {
+    NavHost(
+        nav,
+        startDestination = if (onboarded) home else Routes.ONBOARDING,
+        modifier = modifier,
+        // Short fade in over the old screen, which stays until the new one is fully in (no blank frames between them);
+        // going back is instant, so shrinking the player into the mini window lands straight on the screen underneath.
+        enterTransition = { fadeIn(tween(NAV_FADE_MS)) },
+        exitTransition = { fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS)) },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
+    ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
                 onDone = { type -> nav.navigate(Routes.add(type)) { popUpTo(Routes.ONBOARDING) { inclusive = true } } },
@@ -337,13 +368,18 @@ private fun Graph(
                 navArgument(VodArgs.ITEM_ID) { type = NavType.LongType },
             ),
         ) { VodDetailScreen(onBack = { nav.popBackStack() }, onPlay = { key -> nav.navigate(Routes.vodPlayer(key)) }) }
-        playerRoutes(nav)
+        playerRoutes(nav, mini)
         composable(Routes.SETTINGS) { SettingsScreen(onManagePlaylists = { nav.navigate(Routes.MANAGE) }, bottomPadding = if (tv) 0.dp else 88.dp) }
     }
 }
 
-private fun NavGraphBuilder.playerRoutes(nav: NavHostController) {
-    composable(Routes.PLAYER, arguments = listOf(navArgument(PlayerViewModel.ARG_CHANNEL_ID) { type = NavType.LongType })) {
+private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlayer?) {
+    composable(
+        Routes.PLAYER,
+        arguments = listOf(navArgument(PlayerViewModel.ARG_CHANNEL_ID) { type = NavType.LongType }),
+        // Grown out of the mini window: the video is already in place, so no screen fade (the page fades in itself).
+        enterTransition = { if (mini?.expanding == true) EnterTransition.None else fadeIn(tween(NAV_FADE_MS)) },
+    ) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
         CastDialogs()
     }
@@ -363,6 +399,8 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController) {
         CastDialogs()
     }
 }
+
+private const val NAV_FADE_MS = 200
 
 private fun NavHostController.switchTab(route: String) {
     navigate(route) {

@@ -71,6 +71,9 @@ class PlayerViewModel @Inject constructor(
     val sleep: SleepTimer,
     val pip: PipCoordinator,
 ) : ViewModel() {
+    /** Opened by tapping the mini window: the page fades in around the video instead of a screen transition. */
+    val openedFromMini: Boolean = mini.expanding
+
     private val _channel = MutableStateFlow<ChannelEntity?>(null)
     val channel: StateFlow<ChannelEntity?> = _channel.asStateFlow()
 
@@ -269,10 +272,10 @@ class PlayerViewModel @Inject constructor(
      * Shrinks the player into the mini bar (phone portrait, live only): the screen then closes but [onCleared] leaves
      * playback running. False when there is nothing to keep playing.
      */
-    fun minimize(dropX: Float = 1f, dropY: Float = 1f): Boolean {
+    fun minimize(fromX: Float = Float.NaN, fromY: Float = Float.NaN, fromWidth: Float = Float.NaN): Boolean {
         val c = _channel.value ?: return false
         if (_vodTitle.value != null || _catchup.value != null || controller.playerFlow.value == null) return false
-        mini.minimize(com.streamdeck.player.core.player.MiniPlayer.Info(c.id, c.name, program.value?.title, c.logoUrl, dropX, dropY))
+        mini.minimize(com.streamdeck.player.core.player.MiniPlayer.Info(c.id, c.name, program.value?.title, c.logoUrl, fromX, fromY, fromWidth))
         return true
     }
 

@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.streamdeck.player.feature.playerui
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,8 +122,16 @@ internal fun PhonePlayerPortrait(
     feedback: GestureFeedback? = null,
     /** Drives the swipe / button transition into and out of full screen; null = static layout. */
     transition: FullscreenTransition? = null,
+    /** Current drag-down distance (px): only the video follows the finger and shrinks; the page fades away. */
+    minimizeDrag: Float = 0f,
+    /** Receives the video's position so the mini window can take over exactly where it is. */
+    geometry: VideoGeometry? = null,
+    /** Opened from the mini window: the page fades in around the video. */
+    fadeInPage: Boolean = false,
 ) {
     val p = SdTheme.palette
+    val pageIntro = remember { androidx.compose.animation.core.Animatable(if (fadeInPage) 0f else 1f) }
+    LaunchedEffect(Unit) { pageIntro.animateTo(1f, androidx.compose.animation.core.tween(260)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Each tab keeps its own scroll position, and only the list under the pinned header scrolls,
     // so peeking at the schedule never pushes the channel info / tabs off screen.
@@ -143,22 +154,42 @@ internal fun PhonePlayerPortrait(
     var videoHeight by remember { mutableFloatStateOf(0f) }
     val contentSlide = with(LocalDensity.current) { CONTENT_INTRO_SLIDE.toPx() }
     val pageBackground = p.background
+    val shrink = minimizeProgress(minimizeDrag, rootHeight)
     Column(
-        modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat() }.drawBehind {
+        modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat(); geometry?.pageHeight = rootHeight }.drawBehind {
             val visible = transition?.portraitContentAlpha(videoHeight) ?: 1f
             drawRect(lerp(Color.Black, pageBackground, visible))
         },
     ) {
-        Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
+        // The black band behind the status bar always reserves its height (even while the bars are briefly hidden),
+        // so the video never slides up under the clock and icons.
+        Box(
+            Modifier.fillMaxWidth()
+                .drawBehind { drawRect(Color.Black.copy(alpha = 1f - shrink)) }
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
+        ) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(gestures)
                     .onGloballyPositioned {
                         videoHeight = it.size.height.toFloat()
-                        videoCentre = it.positionInRoot().y + videoHeight / 2f
+                        val at = it.positionInRoot()
+                        videoCentre = at.y + videoHeight / 2f
+                        geometry?.let { g -> g.left = at.x; g.top = at.y; g.width = it.size.width.toFloat() }
+                    }
+                    .graphicsLayer {
+                        // Drag down: the video follows the finger and shrinks towards the right edge (YouTube).
+                        if (minimizeDrag > 0f) {
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
+                            translationY = minimizeDrag
+                            scaleX = minimizeScale(minimizeDrag, rootHeight)
+                            scaleY = scaleX
+                        }
                     }
                     .graphicsLayer { transition?.applyVideo(this, landscape = false, centreOffset = rootHeight / 2f - videoCentre) },
             ) {
                 VideoSurface(player, aspect, subtitleStyle)
+                val connecting = rememberConnecting(player)
+                if (connecting) ConnectingPoster(channel, compact = true)
                 VideoControls(
                     controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip,
                     source = source, onSwitchSource = vm.controller::nextSource,
@@ -168,16 +199,16 @@ internal fun PhonePlayerPortrait(
                     canStartOver = program != null && catchup == null && vm.supportsCatchup,
                     onStartOver = vm::startOver,
                 )
-                StatusLayer(state, onRetry = vm.controller::retry)
+                StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
                 if (hint.isNullOrEmpty()) GestureFeedbackOverlay(feedback, compact = true) else CenterHint(hint)
             }
         }
         Column(
             Modifier.fillMaxWidth().weight(1f).graphicsLayer {
-                if (transition != null) {
-                    alpha = transition.portraitContentAlpha(videoHeight)
-                    translationY = (1f - transition.portraitContentIntro()) * contentSlide
-                }
+                val base = if (transition != null) transition.portraitContentAlpha(videoHeight) else 1f
+                // Fades away while the video is dragged down, and in when the mini window grows back into the player.
+                alpha = base * (1f - shrink) * pageIntro.value
+                if (transition != null) translationY = (1f - transition.portraitContentIntro()) * contentSlide
             },
         ) {
             PortraitPage(vm, player, channel, program, catchup, favorite, schedule, groupItems, now, tab, { tab = it }, groupState, scheduleState, onOpenPanel)

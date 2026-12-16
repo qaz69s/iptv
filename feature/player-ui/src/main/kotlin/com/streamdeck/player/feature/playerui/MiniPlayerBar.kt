@@ -11,12 +11,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +23,11 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +71,8 @@ fun MiniPlayerBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     insets: PaddingValues = PaddingValues(),
+    /** Where the portrait player's video sits (window px from the top) — the window grows back to it when tapped. */
+    expandTop: Float = 0f,
 ) {
     val p = SdTheme.palette
     val playing = rememberIsPlaying(player)
@@ -75,54 +80,83 @@ fun MiniPlayerBar(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     PauseWhenStopped(player)
-    BoxWithConstraints(modifier.fillMaxSize().padding(insets).padding(MARGIN)) {
+    // Area origin in the window, so positions handed over from / back to the player (window px) line up.
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(
+        modifier.fillMaxSize().padding(insets).padding(MARGIN).onGloballyPositioned { origin = it.positionInRoot() },
+    ) {
         val winW = with(density) { WINDOW_WIDTH.toPx() }
         val winH = winW * 9f / 16f
+        val minY = with(density) { TOP_CLEARANCE.toPx() }.coerceAtMost((constraints.maxHeight - winH).coerceAtLeast(0f))
         val maxX = (constraints.maxWidth - winW).coerceAtLeast(0f)
-        val maxY = (constraints.maxHeight - winH).coerceAtLeast(0f)
-        // Window top-left inside the area: appears centred on where the finger let go, then settles in the nearest corner.
-        val pos = remember {
-            val x = (info.dropX * constraints.maxWidth - winW / 2).coerceIn(0f, maxX)
-            val y = (info.dropY * constraints.maxHeight - winH / 2).coerceIn(0f, maxY)
-            Animatable(Offset(x, y), Offset.VectorConverter)
+        val maxY = (constraints.maxHeight - winH).coerceAtLeast(minY)
+        fun corner(at: Offset) = Offset(if (at.x < maxX / 2) 0f else maxX, if (at.y < (minY + maxY) / 2) minY else maxY)
+        // Starts exactly where the shrunk video was (no jump), then glides to the nearest corner; bottom right otherwise.
+        val handedOver = !info.fromX.isNaN() && !info.fromWidth.isNaN() && info.fromWidth > 0f
+        val pos = remember(info) { Animatable(Offset(maxX, maxY), Offset.VectorConverter) }
+        val width = remember(info) { Animatable(winW) }
+        var expanding by remember(info) { mutableStateOf(false) }
+        LaunchedEffect(info, origin) {
+            if (handedOver && origin != Offset.Zero) {
+                pos.snapTo(Offset(info.fromX - origin.x, info.fromY - origin.y))
+                width.snapTo(info.fromWidth)
+                launch { width.animateTo(winW, spring(dampingRatio = 0.85f, stiffness = 380f)) }
+                pos.animateTo(corner(pos.value), spring(dampingRatio = 0.85f, stiffness = 380f))
+            }
         }
-        LaunchedEffect(Unit) {
-            pos.animateTo(Offset(if (pos.value.x < maxX / 2) 0f else maxX, if (pos.value.y < maxY / 2) 0f else maxY), spring(dampingRatio = 0.8f, stiffness = 400f))
+        // A layout change (tab bar shown / hidden) keeps the window inside the area.
+        LaunchedEffect(maxX, maxY, minY) {
+            if (!expanding && !pos.isRunning) pos.snapTo(Offset(pos.value.x.coerceIn(0f, maxX), pos.value.y.coerceIn(minY, maxY)))
         }
-        val shape = RoundedCornerShape(12.dp)
+        val grow: () -> Unit = {
+            if (!expanding) {
+                expanding = true
+                scope.launch {
+                    // Grows back into the player's video position, then the player opens around it.
+                    val fullW = constraints.maxWidth + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
+                    launch { width.animateTo(fullW, tween(EXPAND_MS)) }
+                    pos.animateTo(Offset(-origin.x, expandTop - origin.y), tween(EXPAND_MS))
+                    expand()
+                }
+            }
+        }
+        val shape = RoundedCornerShape(if (expanding) 0.dp else 12.dp)
+        val wDp = with(density) { width.value.toDp() }
         Box(
             Modifier
                 .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
-                .width(WINDOW_WIDTH)
-                .aspectRatio(16f / 9f)
-                .shadow(10.dp, shape)
+                .size(wDp, wDp * 9f / 16f)
+                .shadow(if (expanding) 0.dp else 10.dp, shape)
                 .clip(shape)
                 .background(Color.Black)
-                .border(1.dp, p.stroke, shape)
-                .pointerInput(maxX, maxY) {
+                .border(if (expanding) 0.dp else 1.dp, p.stroke, shape)
+                .pointerInput(maxX, maxY, minY) {
                     detectDragGestures(
-                        onDragEnd = {
-                            // Settle in the nearest corner.
-                            val target = Offset(if (pos.value.x < maxX / 2) 0f else maxX, if (pos.value.y < maxY / 2) 0f else maxY)
-                            scope.launch { pos.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 500f)) }
-                        },
+                        onDragEnd = { scope.launch { pos.animateTo(corner(pos.value), spring(dampingRatio = 0.8f, stiffness = 500f)) } },
                     ) { change, drag ->
                         change.consume()
+                        if (expanding) return@detectDragGestures
                         val n = pos.value + drag
-                        scope.launch { pos.snapTo(Offset(n.x.coerceIn(0f, maxX), n.y.coerceIn(0f, maxY))) }
+                        scope.launch { pos.snapTo(Offset(n.x.coerceIn(0f, maxX), n.y.coerceIn(minY, maxY))) }
                     }
                 }
-                .pointerInput(Unit) { detectTapGestures { expand() } },
+                .pointerInput(Unit) { detectTapGestures { grow() } },
         ) {
             VideoSurface(player, AspectMode.FIT, SubtitleStyle())
-            MiniButton(
-                if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                stringResource(if (playing) R.string.pause else R.string.play),
-                Modifier.align(Alignment.TopStart),
-            ) { player?.let { it.playWhenReady = !it.playWhenReady } }
-            MiniButton(Icons.Default.Close, stringResource(R.string.mini_close), Modifier.align(Alignment.TopEnd), onClose)
+            if (!expanding) {
+                MiniButton(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    stringResource(if (playing) R.string.pause else R.string.play),
+                    Modifier.align(Alignment.TopStart),
+                ) { player?.let { it.playWhenReady = !it.playWhenReady } }
+                MiniButton(Icons.Default.Close, stringResource(R.string.mini_close), Modifier.align(Alignment.TopEnd), onClose)
+            }
         }
     }
+}
+
+private fun insetsHorizontal(insets: PaddingValues, density: androidx.compose.ui.unit.Density): Float = with(density) {
+    (insets.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + insets.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)).toPx()
 }
 
 @Composable
@@ -156,3 +190,11 @@ private fun PauseWhenStopped(player: Player?) {
 
 private val WINDOW_WIDTH = 192.dp
 private val MARGIN = 12.dp
+
+/** The window's top corners stay below the app title and search bar. */
+private val TOP_CLEARANCE = 112.dp
+
+/** Height the browsing lists leave free at the bottom while the window is shown (window + margins). */
+val MINI_PLAYER_LIST_INSET = WINDOW_WIDTH * 9f / 16f + MARGIN * 2
+
+private const val EXPAND_MS = 240

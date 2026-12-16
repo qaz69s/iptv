@@ -111,7 +111,7 @@ fun ChannelsScreen(
                 val searching = query.isNotBlank()
                 LazyVerticalGrid(
                     columns = if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     full("brand") { BrandHeader(active?.name, counts.total, list.map { it.id to it.name }, vm, onManagePlaylists, onAddPlaylist) }
