@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,7 +56,7 @@ fun BoxScope.TvSchedulePanel(
     onPlay: (Program) -> Unit,
 ) {
     AnimatedVisibility(
-        visible, enter = fadeIn() + slideInHorizontally { it / 4 }, exit = fadeOut() + slideOutHorizontally { it / 4 },
+        visible, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)) + slideInHorizontally(SdMotion.enter(SdMotion.MEDIUM_MS)) { it / 4 }, exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)) + slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it / 4 },
         modifier = Modifier.align(Alignment.CenterEnd),
     ) {
         val p = SdTheme.palette

@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,8 +123,8 @@ fun BoxScope.ChannelSidePanel(
     }
     AnimatedVisibility(
         visible,
-        enter = slideInHorizontally { it } + fadeIn(),
-        exit = slideOutHorizontally { it } + fadeOut(),
+        enter = slideInHorizontally(SdMotion.enter(SdMotion.MEDIUM_MS)) { it } + fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)),
+        exit = slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it } + fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)),
         modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
     ) {
         OnVideo { SidePanelContent(current, groups, browseGroup, items, onSelectGroup, onPlay, onClose) }

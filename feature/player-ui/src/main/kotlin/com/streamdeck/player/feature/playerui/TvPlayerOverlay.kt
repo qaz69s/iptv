@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -99,7 +100,7 @@ fun BoxScope.TvPlayerOverlay(
     /** The channel drawer (zapping list) is shown only on ◀ / the red key; OK alone shows just the control bar. */
     showChannels: Boolean = true,
 ) {
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+    AnimatedVisibility(visible, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)), exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)), modifier = Modifier.fillMaxSize()) {
         OnVideo {
             val p = SdTheme.palette
             val primaryFocus = remember { FocusRequester() }
@@ -117,7 +118,7 @@ fun BoxScope.TvPlayerOverlay(
             ) {
                 if (titleOverride == null && channel != null) {
                     AnimatedVisibility(
-                        showChannels, enter = fadeIn() + slideInHorizontally { -it / 4 }, exit = fadeOut() + slideOutHorizontally { -it / 4 },
+                        showChannels, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)) + slideInHorizontally(SdMotion.enter(SdMotion.MEDIUM_MS)) { -it / 4 }, exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)) + slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { -it / 4 },
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 28.dp),
                     ) {
                         ZapList(channel, groupItems, groups, browseGroup, onSelectGroup, onPlayChannel, channelFocus, Modifier)

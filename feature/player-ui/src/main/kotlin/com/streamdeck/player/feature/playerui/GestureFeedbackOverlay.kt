@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.streamdeck.player.core.designsystem.SdMotion
 import kotlin.math.abs
 
 private val PillShape = RoundedCornerShape(50)
@@ -84,6 +86,12 @@ private const val SPEED_LABEL = "2×"
  * a “2× ▶▶” pill while held, level pills for brightness / volume, a scrub pill, a zoom pill and a play/pause flash.
  * [compact] shrinks everything for the 16:9 video of the portrait detail layout.
  */
+@Composable
+fun BoxScope.GestureFeedbackOverlay(host: GestureFeedbackHost, compact: Boolean = false) {
+    // Read here, in the overlay's own scope: a drag updating the level recomposes only this, never the screen.
+    GestureFeedbackOverlay(host.current, compact)
+}
+
 @Composable
 fun BoxScope.GestureFeedbackOverlay(feedback: GestureFeedback?, compact: Boolean = false) {
     SeekRipple(feedback as? GestureFeedback.Seek, compact)
@@ -130,7 +138,11 @@ private fun BoxScope.SeekRipple(seek: GestureFeedback.Seek?, compact: Boolean) {
             .fillMaxWidth(SEEK_AREA_FRACTION),
     ) {
         Box(
-            Modifier.fillMaxSize().clipToBounds().drawBehind { drawSeekArc(forward, pulse.value) },
+            Modifier.fillMaxSize().clipToBounds().drawWithCache {
+                // Geometry only changes with the size; each frame of the pulse just redraws with the cached path.
+                val arc = seekArcGeometry(forward, size.width, size.height)
+                onDrawBehind { drawSeekArc(arc, forward, pulse.value) }
+            },
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -152,26 +164,29 @@ private const val SEEK_AREA_FRACTION = 0.42f
 /** Where the arc crosses the vertical centre, as a share of the area width (from the screen edge). */
 private const val ARC_REACH = 0.86f
 
-/**
- * A large circle centred beyond the screen edge, so only a soft semicircular arc shows (lightly darkened), plus a
- * white ripple growing from the edge with [pulse] (0 → 1 after each tap).
- */
-private fun DrawScope.drawSeekArc(forward: Boolean, pulse: Float) {
-    val w = size.width
-    val h = size.height
-    if (w <= 0f || h <= 0f) return
+/** The arc's circle, computed once per size. */
+private class SeekArc(val center: Offset, val radius: Float, val clip: Path)
+
+/** A large circle centred beyond the screen edge, so only a soft semicircular arc shows. */
+private fun seekArcGeometry(forward: Boolean, w: Float, h: Float): SeekArc? {
+    if (w <= 0f || h <= 0f) return null
     val reach = w * ARC_REACH
     // Circle through (reach, h/2) that still covers the corners at the edge: cx solves (reach - cx)² = cx² + (0.6h)².
     val fromEdge = (reach * reach - 0.36f * h * h) / (2f * reach)
     val radius = reach - fromEdge
     val cx = if (forward) w - fromEdge else fromEdge
     val center = Offset(cx, h / 2f)
-    drawCircle(Color.Black.copy(alpha = 0.22f), radius, center)
-    drawCircle(Color.White.copy(alpha = 0.08f), radius, center)
-    val arc = Path().apply { addOval(Rect(center, radius)) }
-    clipPath(arc) {
-        val edge = Offset(if (forward) w else 0f, h / 2f)
-        drawCircle(Color.White.copy(alpha = 0.22f * (1f - pulse)), radius * (0.25f + 0.95f * pulse), edge)
+    return SeekArc(center, radius, Path().apply { addOval(Rect(center, radius)) })
+}
+
+/** The lightly darkened arc plus a white ripple growing from the edge with [pulse] (0 → 1 after each tap). */
+private fun DrawScope.drawSeekArc(arc: SeekArc?, forward: Boolean, pulse: Float) {
+    arc ?: return
+    drawCircle(Color.Black.copy(alpha = 0.22f), arc.radius, arc.center)
+    drawCircle(Color.White.copy(alpha = 0.08f), arc.radius, arc.center)
+    clipPath(arc.clip) {
+        val edge = Offset(if (forward) size.width else 0f, size.height / 2f)
+        drawCircle(Color.White.copy(alpha = 0.22f * (1f - pulse)), arc.radius * (0.25f + 0.95f * pulse), edge)
     }
 }
 
@@ -240,7 +255,8 @@ private fun BoxScope.LevelPill(feedback: GestureFeedback?, compact: Boolean) {
     val level = feedback?.takeIf { it is GestureFeedback.Brightness || it is GestureFeedback.Volume }
     val shown = rememberLatest(level) ?: return
     val percent = levelPercent(shown)
-    val progress by animateFloatAsState(percent / 100f, tween(120), label = "level")
+    // A spring keeps its speed when the finger retargets it every frame; a short tween restarted from zero and stuttered.
+    val progress by animateFloatAsState(percent / 100f, SdMotion.effects(), label = "level")
     val description = if (shown is GestureFeedback.Brightness) {
         stringResource(R.string.hint_brightness, percent)
     } else {
@@ -260,7 +276,7 @@ private fun BoxScope.LevelPill(feedback: GestureFeedback?, compact: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(levelIcon(shown), contentDescription = null, tint = Color.White, modifier = Modifier.size(if (compact) 18.dp else 20.dp))
-            ProgressTrack(progress, Modifier.padding(horizontal = 10.dp).width(if (compact) 96.dp else 132.dp))
+            ProgressTrack({ progress }, Modifier.padding(horizontal = 10.dp).width(if (compact) 96.dp else 132.dp))
             Text(
                 percent.toString(),
                 color = Color.White,
@@ -296,13 +312,13 @@ private fun levelIcon(f: GestureFeedback): ImageVector {
 }
 
 @Composable
-private fun ProgressTrack(progress: Float, modifier: Modifier) {
+private fun ProgressTrack(progress: () -> Float, modifier: Modifier) {
     Box(
         modifier
             .height(4.dp)
             .clip(PillShape)
             .background(Color.White.copy(alpha = 0.28f))
-            .drawBehind { drawRect(Color.White, size = size.copy(width = size.width * progress.coerceIn(0f, 1f))) },
+            .drawBehind { drawRect(Color.White, size = size.copy(width = size.width * progress().coerceIn(0f, 1f))) },
     )
 }
 
@@ -351,8 +367,8 @@ private fun BoxScope.ScrubPill(scrub: GestureFeedback.Scrub?, compact: Boolean) 
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 if (duration != null && duration > 0) {
-                    val progress by animateFloatAsState(position.toFloat() / duration, tween(90), label = "scrub")
-                    ProgressTrack(progress, Modifier.padding(top = 8.dp).width(if (compact) 120.dp else 168.dp))
+                    val progress by animateFloatAsState(position.toFloat() / duration, SdMotion.effects(), label = "scrub")
+                    ProgressTrack({ progress }, Modifier.padding(top = 8.dp).width(if (compact) 120.dp else 168.dp))
                 }
             }
         }

@@ -8,6 +8,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -49,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -107,20 +109,42 @@ fun FocusSurface(
 ) {
     var focused by remember { mutableStateOf(false) }
     val p = SdTheme.palette
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val bg = if (focused && focusFill) p.focusFill else container
     val ring = when {
         focused -> p.accent
         border != null -> border
         else -> Color.Transparent
     }
+    // Focus grows and a press dips, both on springs read in the draw phase only: moving focus along a TV row or
+    // tapping a row never re-lays out the list, and a quick D-pad run retargets smoothly instead of snapping.
+    val focusGrowth by animateFloatAsState(if (focused) focusScale else 1f, SdMotion.spatialSnappy(), label = "surfaceFocus")
+    val press by animateFloatAsState(if (pressed && enabled) 1f else 0f, SdMotion.spatialSnappy(), label = "surfacePress")
+    val animatedBg by animateColorAsState(bg, SdMotion.effects(), label = "surfaceBg")
+    val animatedRing by animateColorAsState(ring, SdMotion.effects(), label = "surfaceRing")
+    val ringWidth = if (focused) 2.5.dp else 1.dp
     Box(
         modifier
-            .then(if (focusScale != 1f) Modifier.scale(if (focused) focusScale else 1f) else Modifier)
+            .graphicsLayer {
+                // The dip is a fixed few pixels, so a small icon button and a full-width list row both read the same.
+                val dip = if (size.width > 0f) (PRESS_DEPTH_DP.dp.toPx() * 2f / size.width).coerceAtMost(MAX_PRESS_DIP) else 0f
+                val s = focusGrowth * (1f - dip * press)
+                scaleX = s
+                scaleY = s
+            }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(shape)
-            .then(if (bg != Color.Transparent) Modifier.background(bg, shape) else Modifier)
-            .then(if (ring != Color.Transparent) Modifier.border(if (focused) 2.5.dp else 1.dp, ring, shape) else Modifier)
-            .combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+            .then(if (bg != Color.Transparent || animatedBg.alpha > 0f) Modifier.background(animatedBg, shape) else Modifier)
+            .then(if (ring != Color.Transparent || animatedRing.alpha > 0f) Modifier.border(ringWidth, animatedRing, shape) else Modifier)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (focused && focusFill) p.onFocusFill else p.textPrimary) {
@@ -128,6 +152,10 @@ fun FocusSurface(
         }
     }
 }
+
+/** A pressed surface sinks in by this much on each side (touch and the TV OK key): the tap landed. */
+private const val PRESS_DEPTH_DP = 3f
+private const val MAX_PRESS_DIP = 0.06f
 
 /** Runs [block] when this element (or a child) gains focus — used by TV heroes that follow the focused card. */
 fun Modifier.onFocusGained(block: () -> Unit): Modifier = this.onFocusChanged { if (it.hasFocus) block() }

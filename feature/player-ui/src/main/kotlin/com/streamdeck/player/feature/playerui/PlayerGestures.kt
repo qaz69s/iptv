@@ -2,6 +2,7 @@ package com.streamdeck.player.feature.playerui
 
 import android.app.Activity
 import android.media.AudioManager
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -129,6 +130,7 @@ fun Modifier.playerGestures(
                 else -> return false
             }
             seqTotal += delta
+            activity.haptic(HapticFeedbackConstants.KEYBOARD_TAP)
             onFeedback(GestureFeedback.Seek(dir, seqTotal))
             return true
         }
@@ -154,6 +156,7 @@ fun Modifier.playerGestures(
                 seqSide = 0
                 if (secondTap) onTap()
                 val previous = controller.setSpeed(LONG_PRESS_SPEED)
+                activity.haptic(HapticFeedbackConstants.LONG_PRESS)
                 onHeldFeedback(GestureFeedback.Speed)
                 try {
                     do {
@@ -185,6 +188,7 @@ fun Modifier.playerGestures(
                             } else {
                                 seqSide = 0
                                 controller.togglePause()
+                                activity.haptic(HapticFeedbackConstants.VIRTUAL_KEY)
                                 onFeedback(GestureFeedback.PlayPause(controller.playerFlow.value?.playWhenReady == true, upTime))
                             }
                         }
@@ -210,6 +214,7 @@ fun Modifier.playerGestures(
                                 fired = true
                                 val fill = zoom > 1f
                                 onZoom(fill)
+                                activity.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
                                 onFeedback(GestureFeedback.Zoom(fill))
                             }
                             e.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -226,6 +231,9 @@ fun Modifier.playerGestures(
                     var total = Offset.Zero
                     var seekDelta = 0L
                     var last: GestureFeedback? = null
+                    // A tick when a level hits its end stop, and when a full-screen swipe passes the point of no return.
+                    var lastLevel = -1
+                    var pastCommit = false
                     val startPlayer = controller.playerFlow.value?.takeIf { seekable() }
                     val startPosition = startPlayer?.currentPosition
                     val duration = startPlayer?.duration?.takeIf { it > 0 }
@@ -252,18 +260,29 @@ fun Modifier.playerGestures(
                                 val lp: WindowManager.LayoutParams = w.attributes
                                 lp.screenBrightness = v
                                 w.attributes = lp
-                                last = GestureFeedback.Brightness((v * 100).roundToInt())
+                                val pct = (v * 100).roundToInt()
+                                if (pct != lastLevel && (pct <= 1 || pct >= 100) && lastLevel != -1) activity.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                                lastLevel = pct
+                                last = GestureFeedback.Brightness(pct)
                                 onHeldFeedback(last)
                             }
                             DragMode.VOLUME -> audio?.let { a ->
                                 val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 val v = (startVolume - total.y / size.height * max).roundToInt().coerceIn(0, max)
                                 a.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                last = GestureFeedback.Volume(if (max == 0) 0 else v * 100 / max)
+                                val pct = if (max == 0) 0 else v * 100 / max
+                                if (pct != lastLevel && (pct == 0 || pct == 100) && lastLevel != -1) activity.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                                lastLevel = pct
+                                last = GestureFeedback.Volume(pct)
                                 onHeldFeedback(last)
                             }
                             DragMode.FULLSCREEN -> {
                                 tracker.addPosition(change.uptimeMillis, change.position)
+                                val past = abs(total.y) > swipeDistance
+                                if (past != pastCommit) {
+                                    pastCommit = past
+                                    if (past) activity.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                                }
                                 // Portrait (detail or VOD) can only go up into landscape; landscape can only come down.
                                 onFullscreenDrag(if (landscape) total.y.coerceAtLeast(0f) else total.y.coerceAtMost(0f))
                                 // Portrait detail: down shrinks the player into the mini bar.
@@ -281,6 +300,7 @@ fun Modifier.playerGestures(
                         onFullscreenDragEnd(commit)
                         val minimize = !landscape && !expanded && onMinimize != null && completed &&
                             fullscreenSwipeCommits(total.y, tracker.calculateVelocity().y, swipeDistance, flingVelocity)
+                        if (minimize || commit) activity.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
                         when {
                             minimize -> onMinimize?.invoke(start + total)
                             !commit -> Unit
@@ -314,6 +334,11 @@ private suspend fun AwaitPointerEventScope.awaitPhase(down: PointerInputChange):
         if (!c.pressed) return Phase.TAP
         if ((c.position - down.position).getDistance() > maxOf(SLOP_PX, viewConfiguration.touchSlop)) return Phase.DRAG
     }
+}
+
+/** Haptic tick through the window's view, so it follows the user's system haptics setting. */
+private fun Activity?.haptic(kind: Int) {
+    this?.window?.decorView?.performHapticFeedback(kind)
 }
 
 internal fun formatDuration(ms: Long): String {

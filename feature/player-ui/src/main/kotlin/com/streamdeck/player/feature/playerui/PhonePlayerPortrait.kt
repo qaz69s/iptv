@@ -6,6 +6,22 @@ package com.streamdeck.player.feature.playerui
 
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -119,7 +135,7 @@ internal fun PhonePlayerPortrait(
     modifier: Modifier = Modifier,
     onPip: (() -> Unit)? = null,
     source: com.streamdeck.player.core.player.SourceInfo? = null,
-    feedback: GestureFeedback? = null,
+    feedback: GestureFeedbackHost? = null,
     /** Drives the swipe / button transition into and out of full screen; null = static layout. */
     transition: FullscreenTransition? = null,
     /** Current drag-down distance (px): only the video follows the finger and shrinks; the page fades away. */
@@ -131,7 +147,7 @@ internal fun PhonePlayerPortrait(
 ) {
     val p = SdTheme.palette
     val pageIntro = remember { androidx.compose.animation.core.Animatable(if (fadeInPage) 0f else 1f) }
-    LaunchedEffect(Unit) { pageIntro.animateTo(1f, com.streamdeck.player.core.designsystem.SdMotion.spec()) }
+    LaunchedEffect(Unit) { pageIntro.animateTo(1f, SdMotion.enter(SdMotion.MEDIUM_MS)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Each tab keeps its own scroll position, and only the list under the pinned header scrolls,
     // so peeking at the schedule never pushes the channel info / tabs off screen.
@@ -190,7 +206,7 @@ internal fun PhonePlayerPortrait(
             ) {
                 VideoSurface(player, aspect, subtitleStyle)
                 val connecting = rememberConnecting(player)
-                if (connecting) ConnectingPoster(channel, compact = true)
+                ConnectingPoster(channel, compact = true, visible = connecting)
                 VideoControls(
                     controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip,
                     source = source, onSwitchSource = vm.controller::nextSource,
@@ -201,7 +217,8 @@ internal fun PhonePlayerPortrait(
                     onStartOver = vm::startOver,
                 )
                 StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
-                if (hint.isNullOrEmpty()) GestureFeedbackOverlay(feedback, compact = true) else CenterHint(hint)
+                if (hint.isNullOrEmpty() && feedback != null) GestureFeedbackOverlay(feedback, compact = true)
+                CenterHint(hint)
             }
         }
         Column(
@@ -239,18 +256,29 @@ private fun ColumnScope.PortraitPage(
     InfoRow(channel, player, favorite, vm::toggleFavorite)
     program?.let { NowCard(it, now) }
     Segmented(tab, onTab)
-    if (tab == TAB_GROUP) {
-        LazyColumn(state = groupState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
-            items(groupItems, key = { "c_${it.channel.id}" }) { item ->
-                GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
+    // The two lists cross-fade (each keeps its own scroll position) instead of swapping in one frame.
+    Crossfade(
+        targetState = tab,
+        animationSpec = SdMotion.spec(SdMotion.SHORT_MS + 40),
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        label = "portraitTab",
+    ) { shown ->
+        if (shown == TAB_GROUP) {
+            LazyColumn(state = groupState, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+                if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
+                items(groupItems, key = { "c_${it.channel.id}" }) { item ->
+                    GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
+                }
             }
-        }
-    } else {
-        LazyColumn(state = scheduleState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
-            items(schedule, key = { "p_${it.id}" }) { prog ->
-                ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
+        } else {
+            LazyColumn(state = scheduleState, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+                if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
+                itemsIndexed(schedule, key = { _, it -> "p_${it.id}" }) { i, prog ->
+                    ScheduleRow(
+                        prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start,
+                        first = i == 0, last = i == schedule.lastIndex,
+                    ) { vm.playProgram(prog) }
+                }
             }
         }
     }
@@ -280,67 +308,47 @@ private fun VideoControls(
     canStartOver: Boolean = false,
     onStartOver: () -> Unit = {},
 ) {
-    val p = SdTheme.palette
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.scrim, Color.Transparent, p.scrim)))) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OverlayIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), onBack)
-                    Box(Modifier.weight(1f))
-                    SourceChip(source, onSwitchSource)
-                    castButton()
-                    onPip?.let { OverlayIcon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
-                    OverlayIcon(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), onCaptions)
-                    OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings, glyph = SETTINGS_GLYPH)
-                }
-                // Centre: a large play / pause, with 回看 (start the current programme over) on its left.
-                Row(
-                    Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CENTER_GAP),
-                ) {
-                    CenterButton(Icons.Default.Replay, stringResource(R.string.catchup_action), CENTER_SIDE, CENTER_SIDE_GLYPH, canStartOver, onStartOver)
-                    CenterButton(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play),
-                        CENTER_MAIN, CENTER_MAIN_GLYPH, true, onTogglePause,
-                    )
-                    // Keeps play / pause in the middle of the picture.
-                    Box(Modifier.size(CENTER_SIDE))
-                }
-                OverlayIcon(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen, Modifier.align(Alignment.BottomEnd))
+        // The scrim fades as one layer; the three groups on it each move a little towards their own edge.
+        AnimatedVisibility(visible, enter = fadeIn(SdMotion.enter(SdMotion.SHORT_MS + 60)), exit = fadeOut(SdMotion.exit()), modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(PictureScrim))
+        }
+        AnimatedVisibility(visible, enter = chromeEnterTop(), exit = chromeExitTop(), modifier = Modifier.align(Alignment.TopCenter)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChromeIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), onBack)
+                Box(Modifier.weight(1f))
+                SourceChip(source, onSwitchSource)
+                castButton()
+                onPip?.let { ChromeIconButton(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
+                ChromeIconButton(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), onCaptions)
+                ChromeIconButton(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings, glyph = SETTINGS_GLYPH)
             }
+        }
+        AnimatedVisibility(visible, enter = chromeEnterCenter(), exit = chromeExitCenter(), modifier = Modifier.align(Alignment.Center)) {
+            CenterPlayControls(playing, onTogglePause, canStartOver, onStartOver)
+        }
+        AnimatedVisibility(visible, enter = chromeEnterBottom(), exit = chromeExitBottom(), modifier = Modifier.align(Alignment.BottomEnd)) {
+            ChromeIconButton(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen)
         }
         // Live is the normal state, so no LIVE badge; only a catch-up playback gets a badge and a way back to live.
-        if (catchup != null) {
-            Row(
-                Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        AnimatedVisibility(
+            catchup != null, enter = fadeIn(SdMotion.enter()), exit = fadeOut(SdMotion.exit()),
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+        ) {
+            val start = remember { arrayOf(0L) }
+            catchup?.let { start[0] = it.start }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    stringResource(R.string.catchup_badge, formatClock(catchup.start)), color = p.onAccent, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.background(p.accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    stringResource(R.string.catchup_badge, formatClock(start[0])), color = Chrome.OnGlass, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.glass().padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-                FocusSurface(onClick = onGoLive, shape = RoundedCornerShape(6.dp), container = p.live, contentDescription = stringResource(R.string.go_live)) {
-                    Text(stringResource(R.string.go_live), color = p.onLive, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                }
+                LiveButton(onGoLive)
             }
         }
     }
 }
 
-@Composable
-private fun OverlayIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Dp = OVERLAY_GLYPH) {
-    val p = SdTheme.palette
-    FocusSurface(onClick = onClick, modifier = modifier, shape = CircleShape, container = Color.Transparent, contentDescription = label) {
-        Icon(icon, null, tint = p.onScrim, modifier = Modifier.padding((OVERLAY_BOX - glyph) / 2).size(glyph))
-    }
-}
-
-/**
- * Top-bar icons match Material IconButton (48dp box, 24dp glyph) so they line up with CastButton.
- * The gear's artwork fills less of its canvas than the outlined icons, so it is drawn slightly larger.
- */
-private val OVERLAY_BOX = 48.dp
-private val OVERLAY_GLYPH = 24.dp
+/** The gear's artwork fills less of its canvas than the outlined icons, so it is drawn slightly larger. */
 internal val SETTINGS_GLYPH = 26.dp
 
 @Composable
@@ -348,40 +356,53 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
     val p = SdTheme.palette
     val c = channel ?: return
     val quality = rememberVideoLabel(player)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }, quality).joinToString(" · "), color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                val meta = listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }).joinToString(" · ")
+                if (meta.isNotEmpty()) Text(meta, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Resolution as a small tag, faded in once the first frame tells us what it is.
+                AnimatedVisibility(quality != null, enter = fadeIn(SdMotion.enter()) + scaleIn(SdMotion.spatialSnappy(), initialScale = 0.8f), exit = fadeOut(SdMotion.exit())) {
+                    Text(
+                        quality.orEmpty(), color = p.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 8.dp).border(1.dp, p.stroke, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
         }
         FocusSurface(
-            onClick = onFavorite, shape = RoundedCornerShape(12.dp), container = p.card,
+            onClick = onFavorite, shape = CircleShape, container = if (favorite) p.star.copy(alpha = 0.14f) else p.card,
+            border = if (favorite) null else p.stroke, modifier = Modifier.size(40.dp).popOnChange(favorite),
             contentDescription = stringResource(if (favorite) R.string.unfavorite else R.string.favorite),
         ) {
             Icon(
                 if (favorite) Icons.Default.Star else Icons.Outlined.StarOutline, null,
-                tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.padding(8.dp).size(20.dp),
+                tint = if (favorite) p.star else p.textSecondary, modifier = Modifier.align(Alignment.Center).size(22.dp),
             )
         }
     }
 }
 
-/** Compact now-playing strip: title + time left, a thin progress bar, then the time slot and what is next. */
+/** Compact now-playing card: a breathing live dot, title and time left, an accent progress bar, then the slot and what is next. */
 @Composable
 private fun NowCard(prog: OverlayProgram, now: Long) {
     val p = SdTheme.palette
+    val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth()
-            .background(p.card, RoundedCornerShape(12.dp)).border(1.dp, p.stroke, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth()
+            .background(Brush.horizontalGradient(listOf(p.accent.copy(alpha = if (p.isDark) 0.10f else 0.07f), p.card)), shape)
+            .border(1.dp, p.stroke, shape).padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).background(p.accent, CircleShape))
+            LiveDot(p.accent)
             Text(
                 stringResource(R.string.on_air), color = p.accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 6.dp),
+                modifier = Modifier.padding(start = 8.dp),
             )
             Text(
                 prog.title, color = p.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -391,9 +412,11 @@ private fun NowCard(prog: OverlayProgram, now: Long) {
                 Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.labelSmall)
             }
         }
-        SdProgress(ProgramTime.progress(prog.startMs, prog.endMs, now), Modifier.padding(top = 8.dp), height = 3.dp)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${formatClock(prog.startMs)}–${formatClock(prog.endMs)}", color = p.textTertiary, style = MaterialTheme.typography.labelSmall)
+        // The bar eases to each new minute instead of jumping.
+        val progress by animateFloatAsState(ProgramTime.progress(prog.startMs, prog.endMs, now), SdMotion.spec(SdMotion.LONG_MS), label = "nowProgress")
+        SdProgress(progress, Modifier.padding(top = 10.dp), height = 3.dp)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${formatClock(prog.startMs)} – ${formatClock(prog.endMs)}", color = p.textTertiary, style = MaterialTheme.typography.labelSmall)
             prog.nextTitle?.let { next ->
                 val at = prog.nextStartMs?.let { stringResource(DR.string.ds_next_at, formatClock(it)) } ?: stringResource(R.string.next_label)
                 Text(
@@ -405,67 +428,107 @@ private fun NowCard(prog: OverlayProgram, now: Long) {
     }
 }
 
-/** Round button on the picture; greyed out (and inert) when [enabled] is false. */
+/** A dot with a soft halo that slowly breathes: “live” without a word. Drawn on the GPU only. */
 @Composable
-private fun CenterButton(icon: ImageVector, label: String, box: Dp, glyph: Dp, enabled: Boolean, onClick: () -> Unit) {
-    val p = SdTheme.palette
-    FocusSurface(
-        onClick = onClick, enabled = enabled, shape = CircleShape, container = Color.Black.copy(alpha = 0.35f),
-        modifier = Modifier.size(box), contentDescription = label,
-    ) {
-        Icon(icon, null, tint = if (enabled) p.onScrim else p.onScrim.copy(alpha = 0.35f), modifier = Modifier.align(Alignment.Center).size(glyph))
-    }
+private fun LiveDot(color: Color) {
+    val t = rememberInfiniteTransition(label = "liveDot")
+    val halo by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1_600, easing = LinearEasing)), label = "halo")
+    Box(
+        Modifier.size(14.dp).drawBehind {
+            val r = size.minDimension / 2f
+            drawCircle(color.copy(alpha = 0.35f * (1f - halo)), radius = r * (0.45f + 0.55f * halo))
+            drawCircle(color, radius = r * 0.42f)
+        },
+    )
 }
 
-private val CENTER_MAIN = 64.dp
-private val CENTER_MAIN_GLYPH = 40.dp
-private val CENTER_SIDE = 48.dp
-private val CENTER_SIDE_GLYPH = 28.dp
-private val CENTER_GAP = 28.dp
-
+/** Two-segment switch with a pill that slides (spring) under the selected label. */
 @Composable
 private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
     val p = SdTheme.palette
-    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(p.card, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        listOf(R.string.tab_group, R.string.tab_schedule).forEachIndexed { i, res ->
-            val label = stringResource(res)
-            FocusSurface(
-                onClick = { onSelect(i) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(9.dp),
-                container = if (i == selected) p.cardHigh else Color.Transparent, contentDescription = label,
-            ) {
-                Text(
-                    label, color = if (i == selected) p.textPrimary else p.textSecondary,
-                    fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal,
-                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).padding(vertical = 8.dp),
+    val labels = listOf(stringResource(R.string.tab_group), stringResource(R.string.tab_schedule))
+    val indicator by animateFloatAsState(selected.toFloat(), SdMotion.spatialSnappy(), label = "segment")
+    val outer = RoundedCornerShape(14.dp)
+    val inner = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).fillMaxWidth()
+            .background(p.card, outer).border(1.dp, p.stroke, outer).padding(4.dp),
+    ) {
+        // The pill: one layer, moved in the draw phase while the spring runs (no recomposition per frame).
+        Box(
+            Modifier.matchParentSize().drawBehind {
+                val w = size.width / labels.size
+                drawRoundRect(
+                    color = p.cardHigh,
+                    topLeft = Offset(w * indicator, 0f),
+                    size = Size(w, size.height),
+                    cornerRadius = CornerRadius(10.dp.toPx()),
                 )
+            },
+        )
+        Row(Modifier.fillMaxWidth()) {
+            labels.forEachIndexed { i, label ->
+                val on = i == selected
+                val color by animateColorAsState(if (on) p.textPrimary else p.textSecondary, SdMotion.effects(), label = "segmentText")
+                FocusSurface(
+                    onClick = { onSelect(i) }, modifier = Modifier.weight(1f), shape = inner,
+                    container = Color.Transparent, contentDescription = label,
+                ) {
+                    Text(
+                        label, color = color, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).padding(vertical = 9.dp),
+                    )
+                }
             }
         }
     }
-    Box(Modifier.height(8.dp))
 }
 
+/**
+ * One programme on a timeline: time, a node on a vertical rail (filled and haloed for what is on now), title and
+ * length. Past programmes are quieter; ones that can be replayed carry a 回看 tag.
+ */
 @Composable
-private fun ScheduleRow(prog: Program, now: Long, catchupOk: Boolean, playingCatchup: Boolean, onClick: () -> Unit) {
+private fun ScheduleRow(
+    prog: Program,
+    now: Long,
+    catchupOk: Boolean,
+    playingCatchup: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+) {
     val p = SdTheme.palette
     val live = prog.isLive(now)
     val past = prog.isPast(now)
     val highlight = live || playingCatchup
+    val rail = p.stroke
+    val node = if (highlight) p.accent else if (past) p.textTertiary else p.textSecondary
     FocusSurface(
         onClick = onClick, enabled = live || catchupOk, modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0.dp), container = Color.Transparent, contentDescription = "${formatClock(prog.start)} ${prog.title}",
+        shape = RoundedCornerShape(0.dp), container = if (highlight) p.accent.copy(alpha = 0.08f) else Color.Transparent,
+        contentDescription = "${formatClock(prog.start)} ${prog.title}",
     ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(if (highlight) Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.18f), Color.Transparent)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(formatClock(prog.start), color = if (highlight) p.accent else p.textTertiary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(54.dp))
-            Box(
-                Modifier.size(12.dp).background(if (highlight) p.accent.copy(alpha = 0.3f) else Color.Transparent, CircleShape).padding(3.dp)
-                    .background(if (highlight) p.accent else p.textTertiary, CircleShape),
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatClock(prog.start), color = if (highlight) p.accent else p.textTertiary,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.width(50.dp),
             )
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            // Rail + node, drawn in one pass.
+            Box(
+                Modifier.width(16.dp).fillMaxHeight().drawBehind {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val stroke = 1.5.dp.toPx()
+                    if (!first) drawLine(rail, Offset(cx, 0f), Offset(cx, cy), stroke)
+                    if (!last) drawLine(rail, Offset(cx, cy), Offset(cx, size.height), stroke)
+                    if (highlight) drawCircle(node.copy(alpha = 0.25f), 7.dp.toPx(), Offset(cx, cy))
+                    drawCircle(if (highlight) node else p.background, 4.dp.toPx(), Offset(cx, cy))
+                    if (!highlight) drawCircle(node, 4.dp.toPx(), Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                },
+            )
+            Column(Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) {
                 Text(
                     prog.title, color = if (past && !highlight) p.textSecondary else p.textPrimary,
                     fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium,
@@ -473,7 +536,7 @@ private fun ScheduleRow(prog: Program, now: Long, catchupOk: Boolean, playingCat
                 )
                 Text(
                     if (live) stringResource(R.string.live_now) else durationText(prog.end - prog.start),
-                    color = p.textTertiary, style = MaterialTheme.typography.bodySmall,
+                    color = if (live) p.accent else p.textTertiary, style = MaterialTheme.typography.bodySmall,
                 )
             }
             if (catchupOk && !playingCatchup) OutlineTag(stringResource(R.string.catchup_action))
@@ -498,22 +561,48 @@ private fun GroupChannelRow(item: ChannelListItem, current: Boolean, now: Long, 
     val p = SdTheme.palette
     val c = item.channel
     FocusSurface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(0.dp),
-        container = if (current) p.accent.copy(alpha = 0.12f) else Color.Transparent, contentDescription = c.name,
+        onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), shape = RoundedCornerShape(12.dp),
+        container = if (current) p.accent.copy(alpha = 0.10f) else Color.Transparent, contentDescription = c.name,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(c.number?.toString().orEmpty(), color = if (current) p.accent else p.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(36.dp))
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                c.number?.toString().orEmpty(), color = if (current) p.accent else p.textTertiary, style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center, modifier = Modifier.width(32.dp),
+            )
             ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(c.name, color = p.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (current) stringResource(R.string.now_watching) else item.nowTitle.orEmpty(),
-                    color = if (current) p.accent else p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    c.name, color = p.textPrimary, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (item.nowStart != null) SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.padding(top = 6.dp, end = 16.dp), height = 2.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (current) EqualizerBars(p.accent, Modifier.padding(end = 6.dp))
+                    Text(
+                        if (current) stringResource(R.string.now_watching) else item.nowTitle.orEmpty(),
+                        color = if (current) p.accent else p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.nowStart != null) SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.padding(top = 6.dp, end = 12.dp), height = 2.dp)
             }
         }
     }
+}
+
+/** Three little bars bouncing out of phase: marks the channel that is playing. Draw phase only. */
+@Composable
+private fun EqualizerBars(color: Color, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "eq")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "eqPhase")
+    Box(
+        modifier.size(width = 11.dp, height = 10.dp).drawBehind {
+            val bw = size.width / 5f
+            for (i in 0 until 3) {
+                val wave = 0.5f + 0.5f * kotlin.math.sin((phase + i * 0.33f) * 2f * Math.PI.toFloat())
+                val h = size.height * (0.3f + 0.7f * wave)
+                drawRoundRect(color, Offset(i * bw * 2f, size.height - h), Size(bw, h), CornerRadius(bw / 2f))
+            }
+        },
+    )
 }
 
 @Composable

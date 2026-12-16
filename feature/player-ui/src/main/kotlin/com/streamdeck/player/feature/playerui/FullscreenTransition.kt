@@ -1,15 +1,13 @@
 package com.streamdeck.player.feature.playerui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import com.streamdeck.player.core.designsystem.SdMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -42,7 +40,6 @@ private const val ENTER_DRAG_CONTENT_FADE = 0.6f
 private const val CONTENT_INTRO_DELAY = 0.35f
 private const val MIN_INTRO_SCALE = 0.4f
 private const val MAX_INTRO_SCALE = 2.2f
-private const val SPRING_DAMPING = 0.8f
 private const val VIDEO_RATIO = 16f / 9f
 
 /**
@@ -84,7 +81,7 @@ internal class FullscreenTransition(private val scope: CoroutineScope) {
 
     fun springBack() {
         if (active) return
-        scope.launch { drag.animateTo(0f, spring(dampingRatio = SPRING_DAMPING, stiffness = Spring.StiffnessMediumLow)) }
+        scope.launch { drag.animateTo(0f, SdMotion.spatial()) }
     }
 
     /** [videoOnly]: the current layout already shows nothing but the video (VOD in portrait), so skip the blackout. */
@@ -93,7 +90,8 @@ internal class FullscreenTransition(private val scope: CoroutineScope) {
         active = true
         scope.launch {
             hideBars = true
-            if (!videoOnly) blackout.animateTo(1f, tween(BLACKOUT_MS, easing = FastOutSlowInEasing))
+            // Accelerating: the page gets out of the way, and the rotation follows the moment it is gone.
+            if (!videoOnly) blackout.animateTo(1f, tween(BLACKOUT_MS, easing = SdMotion.EmphasizedAccelerate))
             rotateTo(landscape = true, rotate)
         }
     }
@@ -123,7 +121,8 @@ internal class FullscreenTransition(private val scope: CoroutineScope) {
         blackout.snapTo(0f)
         hideBars = false
         try {
-            intro.animateTo(1f, tween(if (landscape) ENTER_INTRO_MS else EXIT_INTRO_MS, easing = FastOutSlowInEasing))
+            // Decelerating: the video arrives fast and lands softly in its new size, as a continuation of the rotation.
+            intro.animateTo(1f, tween(if (landscape) ENTER_INTRO_MS else EXIT_INTRO_MS, easing = SdMotion.EmphasizedDecelerate))
         } finally {
             introTarget = null
             active = false

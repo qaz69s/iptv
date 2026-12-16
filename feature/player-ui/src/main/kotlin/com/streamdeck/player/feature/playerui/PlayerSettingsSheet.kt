@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -161,7 +162,7 @@ fun PlayerSettingsSheet(
     val back: () -> Unit = { page.parent?.let { forward = false; page = it } ?: close() }
 
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(shown, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)), exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40))) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
                     .pointerInput(Unit) { detectTapGestures { close() } },
@@ -169,8 +170,8 @@ fun PlayerSettingsSheet(
         }
         AnimatedVisibility(
             shown,
-            enter = if (landscape) slideInHorizontally { it } + fadeIn() else slideInVertically { it },
-            exit = if (landscape) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it },
+            enter = if (landscape) slideInHorizontally(SdMotion.enter(SdMotion.MEDIUM_MS)) { it } + fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)) else slideInVertically(SdMotion.enter(SdMotion.MEDIUM_MS)) { it },
+            exit = if (landscape) slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it } + fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)) else slideOutVertically(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it },
             modifier = Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter),
         ) {
             val shape = if (landscape) RoundedCornerShape(16.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
@@ -195,9 +196,9 @@ fun PlayerSettingsSheet(
                         targetState = page,
                         transitionSpec = {
                             if (forward) {
-                                (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                                (slideInHorizontally(SdMotion.spec()) { it / 3 } + fadeIn(SdMotion.enter())) togetherWith (slideOutHorizontally(SdMotion.spec()) { -it / 3 } + fadeOut(SdMotion.exit()))
                             } else {
-                                (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                                (slideInHorizontally(SdMotion.spec()) { -it / 3 } + fadeIn(SdMotion.enter())) togetherWith (slideOutHorizontally(SdMotion.spec()) { it / 3 } + fadeOut(SdMotion.exit()))
                             }
                         },
                         label = "sheetPage",

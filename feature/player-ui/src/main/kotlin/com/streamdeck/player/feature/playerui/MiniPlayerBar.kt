@@ -6,12 +6,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,6 +82,7 @@ fun MiniPlayerBar(
     onHandedOver: () -> Unit = {},
 ) {
     val handedOverCb by rememberUpdatedState(onHandedOver)
+    val closeCb by rememberUpdatedState(onClose)
     val p = SdTheme.palette
     val playing = rememberIsPlaying(player)
     val expand by rememberUpdatedState(onExpand)
@@ -112,8 +114,8 @@ fun MiniPlayerBar(
                 pos.snapTo(Offset(info.fromX - origin.x, info.fromY - origin.y))
                 width.snapTo(info.fromWidth)
                 placed = true
-                launch { width.animateTo(winW, spring(dampingRatio = 0.85f, stiffness = 380f)) }
-                pos.animateTo(corner(pos.value), spring(dampingRatio = 0.85f, stiffness = 380f))
+                launch { width.animateTo(winW, SdMotion.spatial()) }
+                pos.animateTo(corner(pos.value), SdMotion.spatial())
             }
         }
         // A layout change (tab bar shown / hidden) keeps the window inside the area.
@@ -126,8 +128,8 @@ fun MiniPlayerBar(
                 scope.launch {
                     // Grows back into the player's video position, then the player opens around it.
                     val fullW = constraints.maxWidth + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
-                    launch { width.animateTo(fullW, SdMotion.spec()) }
-                    pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.spec())
+                    launch { width.animateTo(fullW, SdMotion.enter(SdMotion.MEDIUM_MS)) }
+                    pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.enter(SdMotion.MEDIUM_MS))
                     FrameHandoff.capture {
                         handoffStill = FrameHandoff.peek()
                         FrameHandoff.onNextAttach = { handedOverCb() }
@@ -136,34 +138,90 @@ fun MiniPlayerBar(
                 }
             }
         }
-        val shape = RoundedCornerShape(if (expanding) 0.dp else 12.dp)
+        // Swiped off the side: slides out and fades, then closes (YouTube). Pressed: dips slightly.
+        val dismiss = remember(info) { Animatable(0f) }
+        // Position while a finger drags the window (null otherwise); the animated position takes over on release.
+        var live by remember(info) { mutableStateOf<Offset?>(null) }
+        val press = remember(info) { Animatable(0f) }
+        val shape = RoundedCornerShape(if (expanding) 0.dp else CORNER)
         Box(
             Modifier
-                .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
+                .offset { (live ?: pos.value).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
                 // Laid out once at its resting size; growing / shrinking is a GPU scale (no re-layout of the video).
                 .size(WINDOW_WIDTH, WINDOW_WIDTH * 9f / 16f)
                 .graphicsLayer {
+                    val base = width.value / winW
+                    val pressScale = 1f - PRESS_DIP * press.value
+                    // Scale around the window's centre while pressed, around its corner while growing.
                     transformOrigin = TransformOrigin(0f, 0f)
-                    alpha = if (placed) 1f else 0f
-                    scaleX = width.value / winW
+                    alpha = if (placed) 1f - dismiss.value else 0f
+                    scaleX = base * pressScale
                     scaleY = scaleX
+                    translationX = winW * base * (1f - pressScale) / 2f
+                    translationY = winH * base * (1f - pressScale) / 2f
                     this.shape = shape
                     clip = true
-                    shadowElevation = if (expanding) 0f else 10.dp.toPx()
+                    shadowElevation = if (expanding) 0f else (10f + 6f * press.value).dp.toPx()
                 }
                 .background(Color.Black)
-                .border(if (expanding) 0.dp else 1.dp, p.stroke, shape)
+                .border(if (expanding) 0.dp else 1.dp, Color.White.copy(alpha = 0.10f), shape)
                 .pointerInput(maxX, maxY, minY) {
-                    detectDragGestures(
-                        onDragEnd = { scope.launch { pos.animateTo(corner(pos.value), spring(dampingRatio = 0.8f, stiffness = 500f)) } },
-                    ) { change, drag ->
-                        change.consume()
-                        if (expanding) return@detectDragGestures
-                        val n = pos.value + drag
-                        scope.launch { pos.snapTo(Offset(n.x.coerceIn(0f, maxX), n.y.coerceIn(minY, maxY))) }
+                    // One gesture loop for tap, drag and fling: the window follows the finger directly (no coroutine per
+                    // move), then lands where the throw points with the throw's own speed — a corner, or off the side to close.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        if (expanding) return@awaitEachGesture
+                        scope.launch { press.animateTo(1f, SdMotion.spatialSnappy()) }
+                        val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position + pos.value) }
+                        var moved = false
+                        var travel = Offset.Zero
+                        var lifted = false
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) { lifted = !c.isConsumed; break }
+                            val d = c.positionChange()
+                            travel += d
+                            if (!moved && travel.getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (moved) {
+                                c.consume()
+                                val at = live ?: pos.value
+                                tracker.addPosition(c.uptimeMillis, c.position + at)
+                                // Rubber band past the top / bottom; free sideways so it can be thrown off. A plain
+                                // state write: read only by the offset lambda, so following the finger is layout-free.
+                                val n = at + d
+                                live = Offset(n.x, rubber(n.y, minY, maxY))
+                            }
+                        }
+                        scope.launch { press.animateTo(0f, SdMotion.spatialSnappy()) }
+                        if (!moved) {
+                            if (lifted) grow()
+                            return@awaitEachGesture
+                        }
+                        val releasedAt = live ?: pos.value
+                        val v = tracker.calculateVelocity()
+                        val velocity = Offset(v.x, v.y)
+                        // Where the throw would coast to (friction projection), decides the target.
+                        val projected = releasedAt + velocity * FLING_PROJECTION_S
+                        val offSide = projected.x < -winW * DISMISS_REACH || projected.x > maxX + winW * DISMISS_REACH
+                        if (offSide && kotlin.math.abs(v.x) > kotlin.math.abs(v.y)) {
+                            val outX = if (projected.x < 0f) -winW * 1.2f else maxX + winW * 1.2f
+                            scope.launch {
+                                pos.snapTo(releasedAt)
+                                live = null
+                                launch { dismiss.animateTo(1f, SdMotion.exit(SdMotion.MEDIUM_MS)) }
+                                pos.animateTo(Offset(outX, releasedAt.y.coerceIn(minY, maxY)), SdMotion.exit(SdMotion.MEDIUM_MS), velocity)
+                                closeCb()
+                            }
+                        } else {
+                            scope.launch {
+                                pos.snapTo(releasedAt)
+                                live = null
+                                pos.animateTo(corner(projected), SdMotion.spatial(), velocity)
+                            }
+                        }
                     }
-                }
-                .pointerInput(Unit) { detectTapGestures { grow() } },
+                },
         ) {
             VideoSurface(player, AspectMode.FIT, SubtitleStyle())
             handoffStill?.let {
@@ -191,7 +249,7 @@ private fun insetsHorizontal(insets: PaddingValues, density: androidx.compose.ui
 @Composable
 private fun MiniButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.padding(4.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+        modifier.padding(4.dp).size(32.dp).clip(CircleShape).glass(CircleShape)
             .clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -216,6 +274,23 @@ private fun PauseWhenStopped(player: Player?) {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
 }
+
+/** Pulls a value back towards [min]..[max] with resistance past the ends (a rubber band). */
+private fun rubber(v: Float, min: Float, max: Float): Float = when {
+    v < min -> min - (min - v) * RUBBER
+    v > max -> max + (v - max) * RUBBER
+    else -> v
+}
+
+private const val RUBBER = 0.35f
+private const val PRESS_DIP = 0.04f
+
+/** Seconds of coasting a fling is projected over to pick its landing corner. */
+private const val FLING_PROJECTION_S = 0.18f
+
+/** How far past the edge (in window widths) a throw must point to close the window. */
+private const val DISMISS_REACH = 0.35f
+private val CORNER = 14.dp
 
 private val WINDOW_WIDTH = 192.dp
 private val MARGIN = 12.dp

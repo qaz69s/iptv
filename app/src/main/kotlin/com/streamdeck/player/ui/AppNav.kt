@@ -13,6 +13,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
@@ -277,8 +279,8 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             AnimatedVisibility(
                 visible = showTabs,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                enter = fadeIn(SdMotion.spec()) + slideInVertically(SdMotion.spec()) { it / 3 },
-                exit = fadeOut(SdMotion.spec(160)) + slideOutVertically(SdMotion.spec(160)) { it / 3 },
+                enter = fadeIn(SdMotion.enter()) + slideInVertically(SdMotion.enter()) { it / 3 },
+                exit = fadeOut(SdMotion.exit()) + slideOutVertically(SdMotion.exit()) { it / 3 },
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     // Banner only on browsing tabs — never on the player (spec §4.10).
@@ -325,12 +327,15 @@ private fun Graph(
         nav,
         startDestination = if (onboarded) home else Routes.ONBOARDING,
         modifier = modifier,
-        // Short fade in over the old screen, which stays until the new one is fully in (no blank frames between them);
-        // going back is instant, so shrinking the player into the mini window lands straight on the screen underneath.
-        enterTransition = { fadeIn(SdMotion.spec(NAV_FADE_MS)) },
+        // Forward: the new screen fades in over the old one and settles from a hair smaller (depth, not a slide), while
+        // the old one stays put until it is covered — no blank frame between them.
+        // Back: the screen being left lifts away (fades and shrinks a hair) to reveal the one underneath, which is
+        // already in place. Before, going back was a jump cut. The player routes keep an instant pop, so shrinking
+        // into the mini window lands straight on the screen underneath.
+        enterTransition = { fadeIn(SdMotion.enter(NAV_FADE_MS)) + scaleIn(SdMotion.enter(NAV_FADE_MS), initialScale = NAV_DEPTH) },
         exitTransition = { fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS)) },
         popEnterTransition = { EnterTransition.None },
-        popExitTransition = { ExitTransition.None },
+        popExitTransition = { fadeOut(SdMotion.exit(NAV_POP_MS)) + scaleOut(SdMotion.exit(NAV_POP_MS), targetScale = NAV_DEPTH) },
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
@@ -401,12 +406,18 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
         Routes.PLAYER,
         arguments = listOf(navArgument(PlayerViewModel.ARG_CHANNEL_ID) { type = NavType.LongType }),
         // Grown out of the mini window: the video is already in place, so no screen fade (the page fades in itself).
-        enterTransition = { if (mini?.expanding == true) EnterTransition.None else fadeIn(SdMotion.spec(NAV_FADE_MS)) },
+        enterTransition = { if (mini?.expanding == true) EnterTransition.None else fadeIn(SdMotion.enter(NAV_FADE_MS)) },
+        popExitTransition = { ExitTransition.None },
     ) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
         CastDialogs()
     }
-    composable(Routes.VOD_PLAYER, arguments = listOf(navArgument(PlayerArgs.VOD_KEY) { type = NavType.StringType })) {
+    composable(
+        Routes.VOD_PLAYER,
+        arguments = listOf(navArgument(PlayerArgs.VOD_KEY) { type = NavType.StringType }),
+        // Leaving a player hands orientation back to the system; fading a rotating frame looks broken, so pop instantly.
+        popExitTransition = { ExitTransition.None },
+    ) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
         CastDialogs()
     }
@@ -417,6 +428,7 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
             navArgument(PlayerArgs.CATCHUP_START) { type = NavType.LongType },
             navArgument(PlayerArgs.CATCHUP_END) { type = NavType.LongType },
         ),
+        popExitTransition = { ExitTransition.None },
     ) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
         CastDialogs()
@@ -424,6 +436,10 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
 }
 
 private const val NAV_FADE_MS = SdMotion.DURATION_MS
+private const val NAV_POP_MS = 200
+
+/** Scale a screen settles from (forward) or lifts away to (back). */
+private const val NAV_DEPTH = 0.96f
 
 /** Room the browsing lists leave under their last row for the tab bar (and the gesture area under it). */
 @Composable

@@ -158,9 +158,9 @@ fun PlayerScreen(
     var okSpeedRestore by remember { mutableStateOf<Float?>(null) }
     var okConsumedByHold by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
-    // Stays up while a gesture holds it (2× long press, an ongoing drag); takes precedence over the auto-hiding one.
-    var heldFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
+    // Gesture feedback lives in its own holder: drags report many times a second and only the overlay redraws.
+    val feedbackScope = rememberCoroutineScope()
+    val feedback = remember { GestureFeedbackHost(feedbackScope) }
     var forcedLandscape by rememberSaveable { mutableStateOf(false) }
     var channelPanel by remember { mutableStateOf(false) }
     // After leaving full screen the screen is held in portrait until the phone is upright, then released to the sensor.
@@ -203,7 +203,6 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(state) { if (state is PlaybackState.Ended) vm.onEnded() }
-    LaunchedEffect(gestureFeedback) { gestureFeedback?.let { delay(it.lingerMs()); gestureFeedback = null } }
     LaunchedEffect(sheet, overlayVisible, tvSchedule) {
         if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
     }
@@ -274,14 +273,14 @@ fun PlayerScreen(
                         val seekable = player?.let { it.isCurrentMediaItemSeekable && !it.isCurrentMediaItemLive } == true
                         if (seekable) {
                             okSpeedRestore = vm.controller.setSpeed(TV_HOLD_SPEED) ?: 1f
-                            heldFeedback = GestureFeedback.Speed
+                            feedback.hold(GestureFeedback.Speed)
                         }
                     }
                     KeyEventType.KeyUp -> {
                         if (okConsumedByHold) {
                             okSpeedRestore?.let { vm.controller.setSpeed(it) }
                             okSpeedRestore = null
-                            heldFeedback = null
+                            feedback.hold(null)
                         } else {
                             showOverlay()
                         }
@@ -332,24 +331,30 @@ fun PlayerScreen(
     // Registered last → wins: BACK first closes the tablet channel panel.
     BackHandler(enabled = channelPanel) { channelPanel = false }
 
+    // The gesture loop is keyed on a few flags and keeps the callbacks it started with; route them through the
+    // latest composition so a callback never acts on stale state.
+    val tapLatest by rememberUpdatedState<() -> Unit>({ if (overlayVisible) overlayVisible = false else showOverlay() })
+    val enterLatest by rememberUpdatedState(enterFullscreen)
+    val exitLatest by rememberUpdatedState(exitFullscreen)
+    val minimizeLatest by rememberUpdatedState(minimizeAt)
     val gestures: Modifier = if (tv || inPip) {
         Modifier
     } else {
         Modifier.playerGestures(
             activity = activity,
             controller = vm.controller,
-            onTap = { if (overlayVisible) overlayVisible = false else showOverlay() },
-            onFeedback = { gestureFeedback = it },
+            onTap = { tapLatest() },
+            onFeedback = feedback::show,
             onLiveSeek = if (vm.supportsCatchup) vm::timeshift else null,
             expanded = fullscreen,
             landscape = landscape,
-            onEnterFullscreen = enterFullscreen,
-            onExitFullscreen = exitFullscreen,
+            onEnterFullscreen = { enterLatest() },
+            onExitFullscreen = { exitLatest() },
             onFullscreenDrag = transition::onDrag,
             onFullscreenDragEnd = { commit -> if (!commit) transition.springBack() },
             onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
-            onHeldFeedback = { heldFeedback = it },
-            onMinimize = if (canMinimize) minimizeAt else null,
+            onHeldFeedback = feedback::hold,
+            onMinimize = if (canMinimize) ({ at -> minimizeLatest(at) }) else null,
             onMinimizeDrag = { minimizeDrag = it },
         )
     }
@@ -360,7 +365,7 @@ fun PlayerScreen(
                 vm = vm, player = player, state = state, channel = channel, program = program, catchup = catchup,
                 favorite = favorite, schedule = schedule, groupItems = groupItems,
                 aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
-                controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
+                controlsVisible = overlayVisible, hint = numberBuffer, feedback = feedback,
                 gestures = gestures, onBack = leave, castButton = castButton,
                 onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
                 minimizeDrag = { minimizeDrag }, geometry = videoGeometry, fadeInPage = vm.openedFromMini,
@@ -428,13 +433,16 @@ fun PlayerScreen(
                                 source = source,
                                 onSwitchSource = vm.controller::nextSource,
                                 onCaptions = { openPanel(setOf(PanelSection.TEXT)) },
+                                canStartOver = program != null && catchup == null && vm.supportsCatchup && vodTitle == null,
+                                onStartOver = vm::startOver,
                             )
                         }
                     }
                     val connecting = rememberConnecting(player)
-                    if (connecting) ConnectingPoster(channel)
+                    ConnectingPoster(channel, visible = connecting)
                     StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
-                    if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
+                    if (numberBuffer.isEmpty()) GestureFeedbackOverlay(feedback)
+                    CenterHint(numberBuffer)
                     if (tv) {
                         TvSchedulePanel(
                             visible = tvSchedule,
