@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.vod
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,7 +87,7 @@ internal fun PhoneVodHome(vm: VodHomeViewModel, onOpen: (Long, String, Long) -> 
     var picking by remember { mutableStateOf(false) }
     val p = SdTheme.palette
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.vod_title), style = MaterialTheme.typography.headlineMedium, color = p.textPrimary, modifier = Modifier.weight(1f))
             val list = playlists.orEmpty()
@@ -164,7 +167,7 @@ private fun <T : Any> PhonePosterGrid(
         else -> LazyVerticalGrid(
             GridCells.Adaptive(108.dp),
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + com.streamdeck.player.core.designsystem.LocalBottomBarInset.current + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -226,7 +229,7 @@ internal fun PhoneVodDetail(
             is DetailState.Movie -> {
                 val pr = progress[vm.movieProgressKey()]
                 val title = state.item?.name.orEmpty()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp + com.streamdeck.player.core.designsystem.LocalBottomBarInset.current + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current)) {
                     item { PhoneHero(state.info?.cover ?: state.item?.poster, title, metaParts(state.info?.rating ?: state.item?.rating,
                         state.info?.releaseDate, state.info?.durationSec, state.info?.genre)) }
                     item {
@@ -253,7 +256,7 @@ internal fun PhoneVodDetail(
                 val seasons = state.info.episodes.map { it.season }.distinct()
                 val current = season ?: seasons.firstOrNull()
                 val title = state.info.name ?: state.entity?.name.orEmpty()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp + com.streamdeck.player.core.designsystem.LocalBottomBarInset.current + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current)) {
                     item {
                         PhoneHero(
                             state.info.cover ?: state.entity?.cover, title,

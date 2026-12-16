@@ -123,7 +123,7 @@ internal fun PhonePlayerPortrait(
     /** Drives the swipe / button transition into and out of full screen; null = static layout. */
     transition: FullscreenTransition? = null,
     /** Current drag-down distance (px): only the video follows the finger and shrinks; the page fades away. */
-    minimizeDrag: Float = 0f,
+    minimizeDrag: () -> Float = { 0f },
     /** Receives the video's position so the mini window can take over exactly where it is. */
     geometry: VideoGeometry? = null,
     /** Opened from the mini window: the page fades in around the video. */
@@ -131,7 +131,7 @@ internal fun PhonePlayerPortrait(
 ) {
     val p = SdTheme.palette
     val pageIntro = remember { androidx.compose.animation.core.Animatable(if (fadeInPage) 0f else 1f) }
-    LaunchedEffect(Unit) { pageIntro.animateTo(1f, androidx.compose.animation.core.tween(260)) }
+    LaunchedEffect(Unit) { pageIntro.animateTo(1f, com.streamdeck.player.core.designsystem.SdMotion.spec()) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Each tab keeps its own scroll position, and only the list under the pinned header scrolls,
     // so peeking at the schedule never pushes the channel info / tabs off screen.
@@ -154,7 +154,6 @@ internal fun PhonePlayerPortrait(
     var videoHeight by remember { mutableFloatStateOf(0f) }
     val contentSlide = with(LocalDensity.current) { CONTENT_INTRO_SLIDE.toPx() }
     val pageBackground = p.background
-    val shrink = minimizeProgress(minimizeDrag, rootHeight)
     Column(
         modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat(); geometry?.pageHeight = rootHeight }.drawBehind {
             val visible = transition?.portraitContentAlpha(videoHeight) ?: 1f
@@ -165,7 +164,7 @@ internal fun PhonePlayerPortrait(
         // so the video never slides up under the clock and icons.
         Box(
             Modifier.fillMaxWidth()
-                .drawBehind { drawRect(Color.Black.copy(alpha = 1f - shrink)) }
+                .drawBehind { drawRect(Color.Black.copy(alpha = 1f - minimizeProgress(minimizeDrag(), rootHeight))) }
                 .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
         ) {
             Box(
@@ -178,10 +177,12 @@ internal fun PhonePlayerPortrait(
                     }
                     .graphicsLayer {
                         // Drag down: the video follows the finger and shrinks towards the right edge (YouTube).
-                        if (minimizeDrag > 0f) {
+                        // Read here (draw phase only), so dragging never recomposes or re-lays out the page.
+                        val d = minimizeDrag()
+                        if (d > 0f) {
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
-                            translationY = minimizeDrag
-                            scaleX = minimizeScale(minimizeDrag, rootHeight)
+                            translationY = d
+                            scaleX = minimizeScale(d, rootHeight)
                             scaleY = scaleX
                         }
                     }
@@ -207,7 +208,7 @@ internal fun PhonePlayerPortrait(
             Modifier.fillMaxWidth().weight(1f).graphicsLayer {
                 val base = if (transition != null) transition.portraitContentAlpha(videoHeight) else 1f
                 // Fades away while the video is dragged down, and in when the mini window grows back into the player.
-                alpha = base * (1f - shrink) * pageIntro.value
+                alpha = base * (1f - minimizeProgress(minimizeDrag(), rootHeight)) * pageIntro.value
                 if (transition != null) translationY = (1f - transition.portraitContentIntro()) * contentSlide
             },
         ) {

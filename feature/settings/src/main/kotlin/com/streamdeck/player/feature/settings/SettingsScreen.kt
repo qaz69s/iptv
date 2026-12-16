@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.settings
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,7 +133,7 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::restore) }
     val pick: (String, List<Choice<Any>>, Any, (Any) -> Unit) -> Unit = { title, opts, sel, onPick -> dialog = Dialog.Pick(title, opts, sel, onPick) }
 
-    Box(Modifier.fillMaxSize().background(p.background).then(if (tv) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))) {
+    Box(Modifier.fillMaxSize().background(p.background).then(if (tv) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility))) {
         if (s.lockSettings && hasPin && !unlocked && !vm.parental.isUnlocked()) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.Lock, null, tint = p.hueAmber, modifier = Modifier.size(44.dp))

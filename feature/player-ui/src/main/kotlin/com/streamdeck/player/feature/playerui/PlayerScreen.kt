@@ -353,7 +353,7 @@ fun PlayerScreen(
                 controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
                 gestures = gestures, onBack = leave, castButton = castButton,
                 onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
-                minimizeDrag = minimizeDrag, geometry = videoGeometry, fadeInPage = vm.openedFromMini,
+                minimizeDrag = { minimizeDrag }, geometry = videoGeometry, fadeInPage = vm.openedFromMini,
                 modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
             )
         } else {

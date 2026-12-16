@@ -1,5 +1,8 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
@@ -114,20 +117,26 @@ fun MiniPlayerBar(
                 scope.launch {
                     // Grows back into the player's video position, then the player opens around it.
                     val fullW = constraints.maxWidth + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
-                    launch { width.animateTo(fullW, tween(EXPAND_MS)) }
-                    pos.animateTo(Offset(-origin.x, expandTop - origin.y), tween(EXPAND_MS))
+                    launch { width.animateTo(fullW, SdMotion.spec()) }
+                    pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.spec())
                     expand()
                 }
             }
         }
         val shape = RoundedCornerShape(if (expanding) 0.dp else 12.dp)
-        val wDp = with(density) { width.value.toDp() }
         Box(
             Modifier
                 .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
-                .size(wDp, wDp * 9f / 16f)
-                .shadow(if (expanding) 0.dp else 10.dp, shape)
-                .clip(shape)
+                // Laid out once at its resting size; growing / shrinking is a GPU scale (no re-layout of the video).
+                .size(WINDOW_WIDTH, WINDOW_WIDTH * 9f / 16f)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = width.value / winW
+                    scaleY = scaleX
+                    this.shape = shape
+                    clip = true
+                    shadowElevation = if (expanding) 0f else 10.dp.toPx()
+                }
                 .background(Color.Black)
                 .border(if (expanding) 0.dp else 1.dp, p.stroke, shape)
                 .pointerInput(maxX, maxY, minY) {
@@ -197,4 +206,3 @@ private val TOP_CLEARANCE = 112.dp
 /** Height the browsing lists leave free at the bottom while the window is shown (window + margins). */
 val MINI_PLAYER_LIST_INSET = WINDOW_WIDTH * 9f / 16f + MARGIN * 2
 
-private const val EXPAND_MS = 240

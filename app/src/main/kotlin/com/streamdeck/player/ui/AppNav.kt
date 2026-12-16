@@ -2,6 +2,12 @@
 
 package com.streamdeck.player.ui
 
+import com.streamdeck.player.core.designsystem.SdMotion
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
@@ -154,7 +160,10 @@ class RootViewModel @Inject constructor(
 }
 
 /** Room the floating mini player leaves for the phone tab bar. */
-private val MINI_TABS_CLEARANCE = 84.dp
+private val MINI_TABS_CLEARANCE = 92.dp
+
+/** Gap between the floating tab bar and the gesture bar / system navigation. */
+private val TABS_BOTTOM_GAP = 14.dp
 
 object Routes {
     const val ONBOARDING = "onboarding"
@@ -254,11 +263,20 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val onPlayer = current == Routes.PLAYER || current == Routes.VOD_PLAYER || current == Routes.CATCHUP_PLAYER
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
-            CompositionLocalProvider(LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp) {
+            CompositionLocalProvider(
+                LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
+                com.streamdeck.player.core.designsystem.LocalBottomBarInset provides phoneListBottom(),
+            ) {
                 Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize(), mini = root.mini)
             }
-            if (showTabs) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            // Slides / fades with the screen change instead of popping in and out (which made the page jump).
+            AnimatedVisibility(
+                visible = showTabs,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                enter = fadeIn(SdMotion.spec()) + slideInVertically(SdMotion.spec()) { it / 3 },
+                exit = fadeOut(SdMotion.spec(160)) + slideOutVertically(SdMotion.spec(160)) { it / 3 },
+            ) {
+                Column(Modifier.fillMaxWidth()) {
                     // Banner only on browsing tabs — never on the player (spec §4.10).
                     root.ads.Banner(Modifier)
                     FloatingTabs(nav, current)
@@ -304,7 +322,7 @@ private fun Graph(
         modifier = modifier,
         // Short fade in over the old screen, which stays until the new one is fully in (no blank frames between them);
         // going back is instant, so shrinking the player into the mini window lands straight on the screen underneath.
-        enterTransition = { fadeIn(tween(NAV_FADE_MS)) },
+        enterTransition = { fadeIn(SdMotion.spec(NAV_FADE_MS)) },
         exitTransition = { fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS)) },
         popEnterTransition = { EnterTransition.None },
         popExitTransition = { ExitTransition.None },
@@ -335,7 +353,7 @@ private fun Graph(
             PlaylistEditorScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.CHANNELS) {
-            ChannelsScreen(onAddPlaylist = { nav.navigate(Routes.ADD) }, onManagePlaylists = manage, onPlay = play)
+            ChannelsScreen(onAddPlaylist = { nav.navigate(Routes.ADD) }, onManagePlaylists = manage, onPlay = play, bottomPadding = if (tv) 0.dp else phoneListBottom())
         }
         composable(Routes.TV_HOME) {
             TvHomeScreen(onPlay = play, onOpenGuide = { nav.navigate(Routes.programs(it)) }, onAddPlaylist = { nav.navigate(Routes.ADD) })
@@ -347,7 +365,7 @@ private fun Graph(
                 onPlay = { id -> nav.navigate(Routes.player(id)) },
                 onCatchup = { id, s, e -> nav.navigate(Routes.catchupOrLive(id, s, e)) },
                 onOpenChannel = { nav.navigate(Routes.programs(it)) },
-                bottomPadding = if (tv) 0.dp else 88.dp,
+                bottomPadding = if (tv) 0.dp else phoneListBottom(),
             )
         }
         composable(Routes.PROGRAMS, arguments = listOf(navArgument(EpgViewModelArgs.CHANNEL_ID) { type = NavType.LongType })) {
@@ -369,7 +387,7 @@ private fun Graph(
             ),
         ) { VodDetailScreen(onBack = { nav.popBackStack() }, onPlay = { key -> nav.navigate(Routes.vodPlayer(key)) }) }
         playerRoutes(nav, mini)
-        composable(Routes.SETTINGS) { SettingsScreen(onManagePlaylists = { nav.navigate(Routes.MANAGE) }, bottomPadding = if (tv) 0.dp else 88.dp) }
+        composable(Routes.SETTINGS) { SettingsScreen(onManagePlaylists = { nav.navigate(Routes.MANAGE) }, bottomPadding = if (tv) 0.dp else phoneListBottom()) }
     }
 }
 
@@ -378,7 +396,7 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
         Routes.PLAYER,
         arguments = listOf(navArgument(PlayerViewModel.ARG_CHANNEL_ID) { type = NavType.LongType }),
         // Grown out of the mini window: the video is already in place, so no screen fade (the page fades in itself).
-        enterTransition = { if (mini?.expanding == true) EnterTransition.None else fadeIn(tween(NAV_FADE_MS)) },
+        enterTransition = { if (mini?.expanding == true) EnterTransition.None else fadeIn(SdMotion.spec(NAV_FADE_MS)) },
     ) {
         PlayerScreen(onBack = { nav.popBackStack() }, castButton = { CastButton() })
         CastDialogs()
@@ -400,7 +418,12 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
     }
 }
 
-private const val NAV_FADE_MS = 200
+private const val NAV_FADE_MS = SdMotion.DURATION_MS
+
+/** Room the browsing lists leave under their last row for the tab bar (and the gesture area under it). */
+@Composable
+private fun phoneListBottom(): androidx.compose.ui.unit.Dp =
+    96.dp + WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
 private fun NavHostController.switchTab(route: String) {
     navigate(route) {
@@ -414,7 +437,9 @@ private fun NavHostController.switchTab(route: String) {
 private fun FloatingTabs(nav: NavHostController, current: String?) {
     val p = SdTheme.palette
     Row(
-        Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 28.dp, vertical = 6.dp).fillMaxWidth()
+        // Clear of the gesture bar: the system navigation height (kept even while bars are hidden) plus a comfortable gap.
+        Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+            .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = TABS_BOTTOM_GAP).fillMaxWidth()
             .background(p.card.copy(alpha = 0.97f), RoundedCornerShape(24.dp)).border(1.dp, p.stroke, RoundedCornerShape(24.dp))
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,

@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.epg
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -151,7 +154,7 @@ fun EpgGridScreen(
 
     Column(
         Modifier.fillMaxSize().background(p.background)
-            .then(if (tv) Modifier.padding(start = 24.dp, top = 24.dp, end = 32.dp, bottom = 16.dp) else Modifier.windowInsetsPadding(WindowInsets.statusBars)),
+            .then(if (tv) Modifier.padding(start = 24.dp, top = 24.dp, end = 32.dp, bottom = 16.dp) else Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)),
     ) {
         if (tv) {
             Preview(preview)
