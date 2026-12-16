@@ -10,9 +10,12 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -118,13 +123,23 @@ fun PlayerScreen(
     var heldFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
     var forcedLandscape by rememberSaveable { mutableStateOf(false) }
     var channelPanel by remember { mutableStateOf(false) }
+    // After leaving full screen the screen is held in portrait until the phone is upright, then released to the sensor.
+    var portraitLock by rememberSaveable { mutableStateOf(false) }
+    val transitionScope = rememberCoroutineScope()
+    val transition = remember { FullscreenTransition(transitionScope) }
     val focus = remember { FocusRequester() }
     val showOverlay: () -> Unit = { overlayVisible = true; overlayTick++ }
     val openPanel: (Set<PanelSection>) -> Unit = { panel = it }
 
     KeepScreenOn(activity, state is PlaybackState.Playing)
-    Immersive(activity, fullscreen)
+    Immersive(activity, fullscreen || transition.hideBars)
     OrientationReset(activity)
+    RotationWindowStyle(activity, transition.active)
+    PortraitLockRelease(activity, portraitLock && !landscape && !tv) {
+        portraitLock = false
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    LaunchedEffect(landscape) { transition.onOrientation(landscape) }
     MediaSessionBinding(ctx)
     RequestNotificationPermission(ctx)
     PlaybackLifecycle(vm, settings.backgroundPlayback)
@@ -150,13 +165,7 @@ fun PlayerScreen(
     }
     // Registered later → wins while enabled: BACK first closes the TV overlay / leaves forced full screen.
     BackHandler(enabled = tv && overlayVisible && numberBuffer.isEmpty()) { overlayVisible = false }
-    BackHandler(enabled = !tv && forcedLandscape && landscape) {
-        forcedLandscape = false
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
 
-    // Registered last → wins: BACK first closes the tablet channel panel.
-    BackHandler(enabled = channelPanel) { channelPanel = false }
     LaunchedEffect(fullscreen, vodTitle) { if (!fullscreen || vodTitle != null) channelPanel = false }
     // The channel list always reopens on the playing channel's group.
     LaunchedEffect(overlayVisible, channelPanel) { if (!channelPanel && !(tv && overlayVisible)) vm.browse(null) }
@@ -173,10 +182,34 @@ fun PlayerScreen(
         }
     }
     val onPip: (() -> Unit)? = if (canPip(ctx, tv)) ({ activity?.enterPip(player) }) else null
-    val toggleFullscreen: () -> Unit = {
-        forcedLandscape = !landscape
-        activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    // Swipes, the full-screen button and BACK all take the same sequenced path (see FullscreenTransition).
+    val enterFullscreen: () -> Unit = {
+        if (!landscape && !tv) {
+            overlayVisible = false
+            channelPanel = false
+            transition.enter(videoOnly = fullscreen) {
+                forcedLandscape = true
+                portraitLock = false
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
     }
+    val exitFullscreen: () -> Unit = {
+        if (landscape && !tv) {
+            overlayVisible = false
+            channelPanel = false
+            transition.exit {
+                forcedLandscape = false
+                portraitLock = true
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            }
+        }
+    }
+    val toggleFullscreen: () -> Unit = { if (landscape) exitFullscreen() else enterFullscreen() }
+    // BACK leaves forced full screen (registered after the screen-level handlers, so it wins over them).
+    BackHandler(enabled = !tv && forcedLandscape && landscape) { exitFullscreen() }
+    // Registered last → wins: BACK first closes the tablet channel panel.
+    BackHandler(enabled = channelPanel) { channelPanel = false }
 
     val gestures: Modifier = if (tv || inPip) {
         Modifier
@@ -189,8 +222,10 @@ fun PlayerScreen(
             onLiveSeek = if (vm.supportsCatchup) vm::timeshift else null,
             expanded = fullscreen,
             landscape = landscape,
-            onEnterFullscreen = { if (!landscape) toggleFullscreen() },
-            onExitFullscreen = { if (landscape) toggleFullscreen() },
+            onEnterFullscreen = enterFullscreen,
+            onExitFullscreen = exitFullscreen,
+            onFullscreenDrag = transition::onDrag,
+            onFullscreenDragEnd = { commit -> if (!commit) transition.springBack() },
             onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
             onHeldFeedback = { heldFeedback = it },
         )
@@ -203,7 +238,7 @@ fun PlayerScreen(
             aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
             controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
             gestures = gestures, onBack = onBack, castButton = castButton,
-            onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip, source = source,
+            onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
             modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
         )
     } else {
@@ -216,52 +251,58 @@ fun PlayerScreen(
                 .onPreviewKeyEvent { keyHandler.value(it) }
                 .then(gestures),
         ) {
-            VideoSurface(player, aspectOverride ?: settings.aspect, settings.subtitle)
+            VideoSurface(
+                player, aspectOverride ?: settings.aspect, settings.subtitle,
+                Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
+            )
             if (!inPip) {
-                if (tv) {
-                    TvPlayerOverlay(
-                        visible = overlayVisible,
-                        channel = channel,
-                        titleOverride = vodTitle,
-                        groupItems = browseItems,
-                        groups = groups,
-                        browseGroup = browseGroup,
-                        onSelectGroup = vm::browse,
-                        program = if (catchup == null) program else null,
-                        player = player,
-                        isFavorite = favorite,
-                        catchup = catchup,
-                        sleepLeftMs = sleepLeft,
-                        canStartOver = vm.canStartOver && catchup == null,
-                        onPlayChannel = vm::playChannel,
-                        onTogglePause = vm.controller::togglePause,
-                        onStartOver = vm::startOver,
-                        onGoLive = vm::goLive,
-                        onOpenPanel = openPanel,
-                        onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
-                    )
-                } else {
-                    PlayerOverlay(
-                        visible = overlayVisible,
-                        tv = false,
-                        channel = channel,
-                        player = player,
-                        sleepLeftMs = sleepLeft,
-                        onBack = { if (forcedLandscape) toggleFullscreen() else onBack() },
-                        onOpenSettings = { openPanel(PanelSection.entries.toSet()) },
-                        onInteraction = showOverlay,
-                        castButton = castButton,
-                        isFavorite = favorite,
-                        program = if (catchup == null) program else null,
-                        catchup = catchup,
-                        titleOverride = vodTitle,
-                        onGoLive = vm::goLive,
-                        onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
-                        onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
-                        onPip = onPip,
-                        source = source,
-                        onSwitchSource = vm.controller::nextSource,
-                    )
+                // The controls fade out while the video is dragged down to leave full screen.
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
+                    if (tv) {
+                        TvPlayerOverlay(
+                            visible = overlayVisible,
+                            channel = channel,
+                            titleOverride = vodTitle,
+                            groupItems = browseItems,
+                            groups = groups,
+                            browseGroup = browseGroup,
+                            onSelectGroup = vm::browse,
+                            program = if (catchup == null) program else null,
+                            player = player,
+                            isFavorite = favorite,
+                            catchup = catchup,
+                            sleepLeftMs = sleepLeft,
+                            canStartOver = vm.canStartOver && catchup == null,
+                            onPlayChannel = vm::playChannel,
+                            onTogglePause = vm.controller::togglePause,
+                            onStartOver = vm::startOver,
+                            onGoLive = vm::goLive,
+                            onOpenPanel = openPanel,
+                            onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
+                        )
+                    } else {
+                        PlayerOverlay(
+                            visible = overlayVisible,
+                            tv = false,
+                            channel = channel,
+                            player = player,
+                            sleepLeftMs = sleepLeft,
+                            onBack = { if (forcedLandscape) toggleFullscreen() else onBack() },
+                            onOpenSettings = { openPanel(PanelSection.entries.toSet()) },
+                            onInteraction = showOverlay,
+                            castButton = castButton,
+                            isFavorite = favorite,
+                            program = if (catchup == null) program else null,
+                            catchup = catchup,
+                            titleOverride = vodTitle,
+                            onGoLive = vm::goLive,
+                            onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
+                            onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
+                            onPip = onPip,
+                            source = source,
+                            onSwitchSource = vm.controller::nextSource,
+                        )
+                    }
                 }
                 StatusLayer(state, onRetry = vm.controller::retry)
                 if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
@@ -404,6 +445,67 @@ private fun OrientationReset(activity: Activity?) {
     DisposableEffect(activity) {
         onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
+}
+
+/**
+ * While a full-screen transition runs the window background is black (so nothing light shows at the edges of the rotating
+ * frame) and the system's rotate animation is used: the frame it rotates is already video-only on black.
+ */
+@Composable
+private fun RotationWindowStyle(activity: Activity?, active: Boolean) {
+    DisposableEffect(activity, active) {
+        val w = activity?.window
+        if (w == null || !active) return@DisposableEffect onDispose { }
+        val previousBackground = w.decorView.background
+        val previousRotation = w.attributes.rotationAnimation
+        w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        w.attributes = w.attributes.also { it.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE }
+        onDispose {
+            w.setBackgroundDrawable(previousBackground)
+            w.attributes = w.attributes.also { it.rotationAnimation = previousRotation }
+        }
+    }
+}
+
+/** How close (degrees) to upright the phone must be before the portrait lock taken when leaving full screen is released. */
+private const val UPRIGHT_TOLERANCE_DEG = 25
+
+/**
+ * Leaving full screen locks portrait (otherwise a phone still held sideways would stay in landscape). Once the phone is
+ * held upright the lock is handed back to the sensor, so turning it sideways enters full screen again (YouTube behaviour).
+ */
+@Composable
+private fun PortraitLockRelease(activity: Activity?, locked: Boolean, onRelease: () -> Unit) {
+    val release by rememberUpdatedState(onRelease)
+    DisposableEffect(activity, locked) {
+        if (activity == null || !locked) return@DisposableEffect onDispose { }
+        val listener = object : OrientationEventListener(activity) {
+            override fun onOrientationChanged(angle: Int) {
+                if (angle == OrientationEventListener.ORIENTATION_UNKNOWN) return
+                // The sensor angle is relative to the device's natural orientation; the current (portrait) display
+                // rotation tells which angles are upright, also on tablets whose natural orientation is landscape.
+                val upright = (360 - displayRotationDegrees(activity)) % 360
+                if (angleDistance(angle, upright) <= UPRIGHT_TOLERANCE_DEG || angleDistance(angle, (upright + 180) % 360) <= UPRIGHT_TOLERANCE_DEG) {
+                    disable()
+                    release()
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable() else release()
+        onDispose { listener.disable() }
+    }
+}
+
+private fun displayRotationDegrees(activity: Activity): Int = when (ContextCompat.getDisplayOrDefault(activity).rotation) {
+    Surface.ROTATION_90 -> 90
+    Surface.ROTATION_180 -> 180
+    Surface.ROTATION_270 -> 270
+    else -> 0
+}
+
+private fun angleDistance(a: Int, b: Int): Int {
+    val d = kotlin.math.abs(a - b) % 360
+    return if (d > 180) 360 - d else d
 }
 
 /** Connecting a MediaController starts [PlaybackService], which posts the media notification while playing. */

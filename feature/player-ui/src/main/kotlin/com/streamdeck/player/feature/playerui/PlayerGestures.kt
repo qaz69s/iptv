@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
 import com.streamdeck.player.core.player.PlayerController
 import kotlinx.coroutines.Job
@@ -38,6 +39,9 @@ private const val PINCH_ZOOM_IN = 1.15f
 private const val PINCH_ZOOM_OUT = 1f / PINCH_ZOOM_IN
 private val FULLSCREEN_SWIPE_DISTANCE = 56.dp
 
+/** A flick this fast (towards the transition) commits a full-screen swipe even when it is short. */
+private val FULLSCREEN_FLING_VELOCITY = 800.dp
+
 /**
  * Phone gestures (spec §4.3, YouTube / ReVanced style), all handled by one pointer loop so they never fight each other:
  * - single tap = toggle overlay (delayed by the double-tap timeout so a double tap does not flash the overlay);
@@ -50,6 +54,10 @@ private val FULLSCREEN_SWIPE_DISTANCE = 56.dp
  * - vertical drag, full-screen layout: left third = brightness, right third = volume, centre down = leave full screen
  *   (centre up enters landscape when the full-screen layout is shown in portrait, e.g. VOD);
  * - pinch, full-screen layout = fit ↔ fill (crop) via [onZoom].
+ *
+ * Full-screen swipes are interactive: [onFullscreenDrag] reports the offset (px, clamped to the allowed direction) while
+ * the finger moves, [onFullscreenDragEnd] whether it committed (distance past [FULLSCREEN_SWIPE_DISTANCE] or a fling),
+ * followed by [onEnterFullscreen] / [onExitFullscreen] on a commit.
  */
 @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod")
 fun Modifier.playerGestures(
@@ -66,6 +74,10 @@ fun Modifier.playerGestures(
     landscape: Boolean = false,
     onEnterFullscreen: () -> Unit = {},
     onExitFullscreen: () -> Unit = {},
+    /** Vertical full-screen drag offset in px while the finger moves (negative = up / enter, positive = down / exit). */
+    onFullscreenDrag: (Float) -> Unit = {},
+    /** The full-screen drag ended; true when it commits (then [onEnterFullscreen] / [onExitFullscreen] follows). */
+    onFullscreenDragEnd: (Boolean) -> Unit = {},
     /** Pinch: true = zoom to fill (crop), false = fit. Null disables pinch. */
     onZoom: ((Boolean) -> Unit)? = null,
     /** Feedback that stays up until cleared (2× long press, an ongoing drag); defaults to [onFeedback]. */
@@ -73,6 +85,7 @@ fun Modifier.playerGestures(
 ): Modifier = this.pointerInput(controller, onLiveSeek != null, expanded, landscape, onZoom != null) {
     val audio = activity?.getSystemService(AudioManager::class.java)
     val swipeDistance = FULLSCREEN_SWIPE_DISTANCE.toPx()
+    val flingVelocity = FULLSCREEN_FLING_VELOCITY.toPx()
     fun seekable(): Boolean = controller.playerFlow.value?.let { it.isCurrentMediaItemSeekable && !it.isCurrentMediaItemLive } == true
     fun side(x: Float): Int {
         val third = size.width / 3f
@@ -212,6 +225,7 @@ fun Modifier.playerGestures(
                     val startPlayer = controller.playerFlow.value?.takeIf { seekable() }
                     val startPosition = startPlayer?.currentPosition
                     val duration = startPlayer?.duration?.takeIf { it > 0 }
+                    val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                     val completed = drag(down.id) { change ->
                         change.consume()
                         total = change.position - start
@@ -244,19 +258,25 @@ fun Modifier.playerGestures(
                                 last = GestureFeedback.Volume(if (max == 0) 0 else v * 100 / max)
                                 onHeldFeedback(last)
                             }
-                            DragMode.FULLSCREEN, DragMode.NONE -> Unit
+                            DragMode.FULLSCREEN -> {
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                // Portrait (detail or VOD) can only go up into landscape; landscape can only come down.
+                                onFullscreenDrag(if (landscape) total.y.coerceAtLeast(0f) else total.y.coerceAtMost(0f))
+                            }
+                            DragMode.NONE -> Unit
                         }
                     }
-                    if (completed) {
-                        when (mode) {
-                            DragMode.SEEK -> if (seekDelta != 0L) {
-                                if (seekable()) controller.seekBy(seekDelta) else onLiveSeek?.invoke(seekDelta)
-                            }
-                            DragMode.FULLSCREEN -> when {
-                                total.y < -swipeDistance && !landscape -> onEnterFullscreen()
-                                total.y > swipeDistance && landscape -> onExitFullscreen()
-                            }
-                            else -> Unit
+                    if (completed && mode == DragMode.SEEK && seekDelta != 0L) {
+                        if (seekable()) controller.seekBy(seekDelta) else onLiveSeek?.invoke(seekDelta)
+                    }
+                    if (mode == DragMode.FULLSCREEN) {
+                        val dir = if (landscape) 1f else -1f
+                        val commit = completed && fullscreenSwipeCommits(total.y * dir, tracker.calculateVelocity().y * dir, swipeDistance, flingVelocity)
+                        onFullscreenDragEnd(commit)
+                        when {
+                            !commit -> Unit
+                            landscape -> onExitFullscreen()
+                            else -> onEnterFullscreen()
                         }
                     }
                     // The pill lingers briefly after the finger lifts, then fades out.

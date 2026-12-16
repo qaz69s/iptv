@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,13 +49,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -110,6 +121,8 @@ internal fun PhonePlayerPortrait(
     onPip: (() -> Unit)? = null,
     source: com.streamdeck.player.core.player.SourceInfo? = null,
     feedback: GestureFeedback? = null,
+    /** Drives the swipe / button transition into and out of full screen; null = static layout. */
+    transition: FullscreenTransition? = null,
 ) {
     val p = SdTheme.palette
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -127,9 +140,28 @@ internal fun PhonePlayerPortrait(
         if (currentIndex >= 0) runCatching { groupState.scrollToItem((currentIndex - 1).coerceAtLeast(0)) }
     }
 
-    Column(modifier.fillMaxSize().background(p.background)) {
+    // Measured for the full-screen transition: the video moves to the screen centre before the device rotates (and
+    // settles back from it after leaving full screen), while the page around it fades to / from black.
+    var rootHeight by remember { mutableFloatStateOf(0f) }
+    var videoCentre by remember { mutableFloatStateOf(0f) }
+    var videoHeight by remember { mutableFloatStateOf(0f) }
+    val contentSlide = with(LocalDensity.current) { CONTENT_INTRO_SLIDE.toPx() }
+    val pageBackground = p.background
+    Column(
+        modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat() }.drawBehind {
+            val visible = transition?.portraitContentAlpha(videoHeight) ?: 1f
+            drawRect(lerp(Color.Black, pageBackground, visible))
+        },
+    ) {
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(gestures)) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(gestures)
+                    .onGloballyPositioned {
+                        videoHeight = it.size.height.toFloat()
+                        videoCentre = it.positionInRoot().y + videoHeight / 2f
+                    }
+                    .graphicsLayer { transition?.applyVideo(this, landscape = false, centreOffset = rootHeight / 2f - videoCentre) },
+            ) {
                 VideoSurface(player, aspect, subtitleStyle)
                 VideoControls(
                     controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip,
@@ -139,23 +171,54 @@ internal fun PhonePlayerPortrait(
                 if (hint.isNullOrEmpty()) GestureFeedbackOverlay(feedback, compact = true) else CenterHint(hint)
             }
         }
-        InfoRow(channel, player, favorite, vm::toggleFavorite)
-        program?.let { NowCard(it, now) }
-        QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel)
-        Segmented(tab) { tab = it }
-        if (tab == TAB_GROUP) {
-            LazyColumn(state = groupState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
-                items(groupItems, key = { "c_${it.channel.id}" }) { item ->
-                    GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).graphicsLayer {
+                if (transition != null) {
+                    alpha = transition.portraitContentAlpha(videoHeight)
+                    translationY = (1f - transition.portraitContentIntro()) * contentSlide
                 }
+            },
+        ) {
+            PortraitPage(vm, player, channel, program, catchup, favorite, schedule, groupItems, now, tab, { tab = it }, groupState, scheduleState, onOpenPanel)
+        }
+    }
+}
+
+/** Everything under the video: channel info, now card, quick actions, tabs and the scrolling list. */
+@Suppress("LongParameterList")
+@Composable
+private fun ColumnScope.PortraitPage(
+    vm: PlayerViewModel,
+    player: Player?,
+    channel: ChannelEntity?,
+    program: OverlayProgram?,
+    catchup: CatchupWindow?,
+    favorite: Boolean,
+    schedule: List<Program>,
+    groupItems: List<ChannelListItem>,
+    now: Long,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    groupState: LazyListState,
+    scheduleState: LazyListState,
+    onOpenPanel: (Set<PanelSection>) -> Unit,
+) {
+    InfoRow(channel, player, favorite, vm::toggleFavorite)
+    program?.let { NowCard(it, now) }
+    QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel)
+    Segmented(tab, onTab)
+    if (tab == TAB_GROUP) {
+        LazyColumn(state = groupState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (groupItems.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_group_channels)) }
+            items(groupItems, key = { "c_${it.channel.id}" }) { item ->
+                GroupChannelRow(item, item.channel.id == channel?.id, now) { vm.playChannel(item.channel.id) }
             }
-        } else {
-            LazyColumn(state = scheduleState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
-                items(schedule, key = { "p_${it.id}" }) { prog ->
-                    ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
-                }
+        }
+    } else {
+        LazyColumn(state = scheduleState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
+            items(schedule, key = { "p_${it.id}" }) { prog ->
+                ScheduleRow(prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start) { vm.playProgram(prog) }
             }
         }
     }
@@ -163,6 +226,9 @@ internal fun PhonePlayerPortrait(
 
 /** Same-group channels come first (default tab, index 0); the schedule is the second tab. */
 private const val TAB_GROUP = 0
+
+/** The page slides up by this much while it fades back in after leaving full screen. */
+private val CONTENT_INTRO_SLIDE = 24.dp
 
 @Composable
 private fun VideoControls(
