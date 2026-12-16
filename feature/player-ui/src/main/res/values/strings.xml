@@ -19,6 +19,10 @@
     <string name="hint_brightness">Brightness %1$d%%</string>
     <string name="hint_volume">Volume %1$d%%</string>
     <string name="hint_seek">Seek %1$s</string>
+    <string name="hint_seek_seconds">%1$s%2$ds</string>
+    <string name="hint_speed">2× speed</string>
+    <string name="hint_zoom_fill">Zoom to fill</string>
+    <string name="hint_zoom_fit">Fit to screen</string>
     <string name="video_quality">Video quality</string>
     <string name="audio_track">Audio</string>
     <string name="subtitles">Subtitles</string>

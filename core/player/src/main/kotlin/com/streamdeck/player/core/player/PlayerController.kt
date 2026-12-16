@@ -364,6 +364,14 @@ class PlayerController @Inject constructor(
 
     fun seekTo(positionMs: Long) { _player.value?.seekTo(positionMs.coerceAtLeast(0)) }
 
+    /** Sets the playback speed (long-press 2×) and returns the previous one so the caller can restore it; null without a player. */
+    fun setSpeed(speed: Float): Float? {
+        val p = _player.value ?: return null
+        val previous = p.playbackParameters.speed
+        p.setPlaybackSpeed(speed)
+        return previous
+    }
+
     fun stop() {
         retryJob?.cancel()
         stallJob?.cancel()

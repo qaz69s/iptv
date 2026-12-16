@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.designsystem.findActivity
 import com.streamdeck.player.core.designsystem.isTv
 import com.streamdeck.player.core.player.PlaybackService
@@ -67,7 +68,7 @@ private const val SEEK_STEP_MS = 10_000L
 private const val TIMESHIFT_STEP_MS = 60_000L
 
 /**
- * Full-screen player. Phone: gestures + overlay buttons. TV: remote keys (spec §4.3).
+ * Full-screen player. Phone: YouTube-style gestures (see [playerGestures]) + overlay buttons. TV: remote keys (spec §4.3).
  * [castButton] and [overlayExtras] are slots filled by the app module so this feature does not depend on other features.
  */
 @Composable
@@ -113,6 +114,8 @@ fun PlayerScreen(
     var overlayTick by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<Set<PanelSection>?>(null) }
     var gestureHint by remember { mutableStateOf<String?>(null) }
+    // Stays up while a gesture holds it (2× long press); takes precedence over the auto-hiding hint.
+    var heldHint by remember { mutableStateOf<String?>(null) }
     var forcedLandscape by rememberSaveable { mutableStateOf(false) }
     var channelPanel by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -169,6 +172,12 @@ fun PlayerScreen(
             }
         }
     }
+    val onPip: (() -> Unit)? = if (canPip(ctx, tv)) ({ activity?.enterPip(player) }) else null
+    val toggleFullscreen: () -> Unit = {
+        forcedLandscape = !landscape
+        activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
     val gestures: Modifier = if (tv || inPip) {
         Modifier
     } else {
@@ -179,12 +188,13 @@ fun PlayerScreen(
             onHint = { gestureHint = it },
             hintFormatter = HintFormatter(ctx),
             onLiveSeek = if (vm.supportsCatchup) vm::timeshift else null,
+            expanded = fullscreen,
+            landscape = landscape,
+            onEnterFullscreen = { if (!landscape) toggleFullscreen() },
+            onExitFullscreen = { if (landscape) toggleFullscreen() },
+            onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
+            onHeldHint = { heldHint = it },
         )
-    }
-    val onPip: (() -> Unit)? = if (canPip(ctx, tv)) ({ activity?.enterPip(player) }) else null
-    val toggleFullscreen: () -> Unit = {
-        forcedLandscape = !landscape
-        activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
     if (!fullscreen) {
@@ -192,7 +202,7 @@ fun PlayerScreen(
             vm = vm, player = player, state = state, channel = channel, program = program, catchup = catchup,
             favorite = favorite, schedule = schedule, groupItems = groupItems,
             aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
-            controlsVisible = overlayVisible, hint = numberBuffer.ifEmpty { gestureHint },
+            controlsVisible = overlayVisible, hint = numberBuffer.ifEmpty { heldHint ?: gestureHint },
             gestures = gestures, onBack = onBack, castButton = castButton,
             onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip, source = source,
             modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
@@ -255,7 +265,7 @@ fun PlayerScreen(
                     )
                 }
                 StatusLayer(state, onRetry = vm.controller::retry)
-                CenterHint(numberBuffer.ifEmpty { gestureHint })
+                CenterHint(numberBuffer.ifEmpty { heldHint ?: gestureHint })
                 if (!tv) {
                     ChannelSidePanel(
                         visible = channelPanel,
