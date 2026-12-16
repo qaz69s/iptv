@@ -2,7 +2,6 @@
 
 package com.streamdeck.player.feature.playerui
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,16 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +63,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -166,6 +162,11 @@ internal fun PhonePlayerPortrait(
                 VideoControls(
                     controlsVisible, catchup, onBack, castButton, { onOpenPanel(PanelSection.entries.toSet()) }, onFullscreen, vm::goLive, onPip,
                     source = source, onSwitchSource = vm.controller::nextSource,
+                    onCaptions = { onOpenPanel(setOf(PanelSection.TEXT)) },
+                    playing = rememberIsPlaying(player),
+                    onTogglePause = vm.controller::togglePause,
+                    canStartOver = program != null && catchup == null && vm.supportsCatchup,
+                    onStartOver = vm::startOver,
                 )
                 StatusLayer(state, onRetry = vm.controller::retry)
                 if (hint.isNullOrEmpty()) GestureFeedbackOverlay(feedback, compact = true) else CenterHint(hint)
@@ -205,7 +206,6 @@ private fun ColumnScope.PortraitPage(
 ) {
     InfoRow(channel, player, favorite, vm::toggleFavorite)
     program?.let { NowCard(it, now) }
-    QuickActions(vm, player, program != null && catchup == null && vm.supportsCatchup, onOpenPanel)
     Segmented(tab, onTab)
     if (tab == TAB_GROUP) {
         LazyColumn(state = groupState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -242,6 +242,11 @@ private fun VideoControls(
     onPip: (() -> Unit)?,
     source: com.streamdeck.player.core.player.SourceInfo? = null,
     onSwitchSource: () -> Unit = {},
+    onCaptions: () -> Unit = {},
+    playing: Boolean = false,
+    onTogglePause: () -> Unit = {},
+    canStartOver: Boolean = false,
+    onStartOver: () -> Unit = {},
 ) {
     val p = SdTheme.palette
     Box(Modifier.fillMaxSize()) {
@@ -253,7 +258,21 @@ private fun VideoControls(
                     SourceChip(source, onSwitchSource)
                     castButton()
                     onPip?.let { OverlayIcon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
+                    OverlayIcon(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), onCaptions)
                     OverlayIcon(Icons.Default.Settings, stringResource(R.string.player_settings), onSettings, glyph = SETTINGS_GLYPH)
+                }
+                // Centre: a large play / pause, with 回看 (start the current programme over) on its left.
+                Row(
+                    Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CENTER_GAP),
+                ) {
+                    CenterButton(Icons.Default.Replay, stringResource(R.string.catchup_action), CENTER_SIDE, CENTER_SIDE_GLYPH, canStartOver, onStartOver)
+                    CenterButton(
+                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play),
+                        CENTER_MAIN, CENTER_MAIN_GLYPH, true, onTogglePause,
+                    )
+                    // Keeps play / pause in the middle of the picture.
+                    Box(Modifier.size(CENTER_SIDE))
                 }
                 OverlayIcon(Icons.Default.Fullscreen, stringResource(R.string.fullscreen), onFullscreen, Modifier.align(Alignment.BottomEnd))
             }
@@ -354,38 +373,23 @@ private fun NowCard(prog: OverlayProgram, now: Long) {
     }
 }
 
+/** Round button on the picture; greyed out (and inert) when [enabled] is false. */
 @Composable
-private fun QuickActions(vm: PlayerViewModel, player: Player?, canStartOver: Boolean, onOpenPanel: (Set<PanelSection>) -> Unit) {
-    val playing = rememberIsPlaying(player)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceAround) {
-        RoundAction(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play), primary = true) { vm.controller.togglePause() }
-        RoundAction(Icons.Default.FastRewind, stringResource(R.string.catchup_action), enabled = canStartOver) { vm.startOver() }
-        RoundAction(Icons.Default.Subtitles, stringResource(R.string.subtitles)) { onOpenPanel(setOf(PanelSection.TEXT)) }
-        RoundAction(Icons.Default.GraphicEq, stringResource(R.string.audio_track)) { onOpenPanel(setOf(PanelSection.AUDIO)) }
-        RoundAction(Icons.Default.Hd, stringResource(R.string.quality_short)) { onOpenPanel(setOf(PanelSection.VIDEO, PanelSection.ASPECT)) }
+private fun CenterButton(icon: ImageVector, label: String, box: Dp, glyph: Dp, enabled: Boolean, onClick: () -> Unit) {
+    val p = SdTheme.palette
+    FocusSurface(
+        onClick = onClick, enabled = enabled, shape = CircleShape, container = Color.Black.copy(alpha = 0.35f),
+        modifier = Modifier.size(box), contentDescription = label,
+    ) {
+        Icon(icon, null, tint = if (enabled) p.onScrim else p.onScrim.copy(alpha = 0.35f), modifier = Modifier.align(Alignment.Center).size(glyph))
     }
 }
 
-/** Icon-only action; the label is the accessibility description and shows as a toast on long press. */
-@Composable
-private fun RoundAction(icon: ImageVector, label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val p = SdTheme.palette
-    val ctx = LocalContext.current
-    FocusSurface(
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
-        container = if (primary) p.accent else p.card, modifier = Modifier.size(44.dp), contentDescription = label,
-        onLongClick = { Toast.makeText(ctx, label, Toast.LENGTH_SHORT).show() },
-    ) {
-        Icon(
-            icon, null, modifier = Modifier.align(Alignment.Center).size(22.dp),
-            tint = when {
-                primary -> p.onAccent
-                enabled -> p.textPrimary
-                else -> p.textTertiary
-            },
-        )
-    }
-}
+private val CENTER_MAIN = 64.dp
+private val CENTER_MAIN_GLYPH = 40.dp
+private val CENTER_SIDE = 48.dp
+private val CENTER_SIDE_GLYPH = 28.dp
+private val CENTER_GAP = 28.dp
 
 @Composable
 private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {

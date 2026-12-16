@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -92,6 +93,8 @@ fun BoxScope.PlayerOverlay(
     /** Active CDN mirror of the channel; null hides the “线路” chip. */
     source: SourceInfo? = null,
     onSwitchSource: () -> Unit = {},
+    /** Opens the settings sheet on its 字幕 page; null hides the CC button. */
+    onCaptions: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
         Row(
@@ -128,6 +131,9 @@ fun BoxScope.PlayerOverlay(
             }
             onChannelList?.let { open ->
                 IconButton(onClick = open) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.channel_list), tint = Color.White) }
+            }
+            onCaptions?.let { cc ->
+                IconButton(onClick = cc) { Icon(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), tint = Color.White) }
             }
             if (!tv) {
                 IconButton(onClick = onOpenSettings) {

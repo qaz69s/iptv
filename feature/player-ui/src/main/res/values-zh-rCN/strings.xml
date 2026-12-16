@@ -89,4 +89,6 @@
     <string name="err_audio">音频输出初始化失败</string>
     <string name="err_behind_live">已落后于直播窗口，请重试</string>
     <string name="err_unknown">未知播放错误</string>
+    <string name="sheet_more">更多</string>
+    <string name="quality_auto_value">自动（%1$s）</string>
 </resources>

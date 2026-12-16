@@ -129,7 +129,11 @@ fun PlayerScreen(
     val transition = remember { FullscreenTransition(transitionScope) }
     val focus = remember { FocusRequester() }
     val showOverlay: () -> Unit = { overlayVisible = true; overlayTick++ }
-    val openPanel: (Set<PanelSection>) -> Unit = { panel = it }
+    // Phones / tablets get the YouTube-style sheet; TV keeps the remote-friendly dialog.
+    var sheet by remember { mutableStateOf<SheetPage?>(null) }
+    val openPanel: (Set<PanelSection>) -> Unit = { sections ->
+        if (tv) panel = sections else sheet = if (sections == setOf(PanelSection.TEXT)) SheetPage.SUBTITLES else SheetPage.MAIN
+    }
 
     KeepScreenOn(activity, state is PlaybackState.Playing)
     Immersive(activity, fullscreen || transition.hideBars)
@@ -148,15 +152,15 @@ fun PlayerScreen(
         vm.pip.playerScreenVisible.value = true
         onDispose { vm.pip.playerScreenVisible.value = false }
     }
-    LaunchedEffect(overlayVisible, overlayTick, panel) {
-        if (overlayVisible && panel == null) {
+    LaunchedEffect(overlayVisible, overlayTick, panel, sheet) {
+        if (overlayVisible && panel == null && sheet == null) {
             delay(if (tv) TV_OVERLAY_TIMEOUT_MS else OVERLAY_TIMEOUT_MS)
             overlayVisible = false
         }
     }
     LaunchedEffect(state) { if (state is PlaybackState.Ended) vm.onEnded() }
     LaunchedEffect(gestureFeedback) { gestureFeedback?.let { delay(it.lingerMs()); gestureFeedback = null } }
-    LaunchedEffect(panel, overlayVisible) { if (panel == null && !(tv && overlayVisible)) runCatching { focus.requestFocus() } }
+    LaunchedEffect(panel, sheet, overlayVisible) { if (panel == null && sheet == null && !(tv && overlayVisible)) runCatching { focus.requestFocus() } }
     BackHandler {
         when {
             numberBuffer.isNotEmpty() -> vm.commitNumber()
@@ -231,94 +235,112 @@ fun PlayerScreen(
         )
     }
 
-    if (!fullscreen) {
-        PhonePlayerPortrait(
-            vm = vm, player = player, state = state, channel = channel, program = program, catchup = catchup,
-            favorite = favorite, schedule = schedule, groupItems = groupItems,
-            aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
-            controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
-            gestures = gestures, onBack = onBack, castButton = castButton,
-            onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
-            modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
-        )
-    } else {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .focusRequester(focus)
-                .focusable()
-                .onPreviewKeyEvent { keyHandler.value(it) }
-                .then(gestures),
-        ) {
-            VideoSurface(
-                player, aspectOverride ?: settings.aspect, settings.subtitle,
-                Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
+    Box(Modifier.fillMaxSize()) {
+        if (!fullscreen) {
+            PhonePlayerPortrait(
+                vm = vm, player = player, state = state, channel = channel, program = program, catchup = catchup,
+                favorite = favorite, schedule = schedule, groupItems = groupItems,
+                aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
+                controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
+                gestures = gestures, onBack = onBack, castButton = castButton,
+                onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
+                modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
             )
-            if (!inPip) {
-                // The controls fade out while the video is dragged down to leave full screen.
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
-                    if (tv) {
-                        TvPlayerOverlay(
-                            visible = overlayVisible,
-                            channel = channel,
-                            titleOverride = vodTitle,
-                            groupItems = browseItems,
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .focusRequester(focus)
+                    .focusable()
+                    .onPreviewKeyEvent { keyHandler.value(it) }
+                    .then(gestures),
+            ) {
+                VideoSurface(
+                    player, aspectOverride ?: settings.aspect, settings.subtitle,
+                    Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
+                )
+                if (!inPip) {
+                    // The controls fade out while the video is dragged down to leave full screen.
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
+                        if (tv) {
+                            TvPlayerOverlay(
+                                visible = overlayVisible,
+                                channel = channel,
+                                titleOverride = vodTitle,
+                                groupItems = browseItems,
+                                groups = groups,
+                                browseGroup = browseGroup,
+                                onSelectGroup = vm::browse,
+                                program = if (catchup == null) program else null,
+                                player = player,
+                                isFavorite = favorite,
+                                catchup = catchup,
+                                sleepLeftMs = sleepLeft,
+                                canStartOver = vm.canStartOver && catchup == null,
+                                onPlayChannel = vm::playChannel,
+                                onTogglePause = vm.controller::togglePause,
+                                onStartOver = vm::startOver,
+                                onGoLive = vm::goLive,
+                                onOpenPanel = openPanel,
+                                onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
+                            )
+                        } else {
+                            PlayerOverlay(
+                                visible = overlayVisible,
+                                tv = false,
+                                channel = channel,
+                                player = player,
+                                sleepLeftMs = sleepLeft,
+                                onBack = { if (forcedLandscape) toggleFullscreen() else onBack() },
+                                onOpenSettings = { openPanel(PanelSection.entries.toSet()) },
+                                onInteraction = showOverlay,
+                                castButton = castButton,
+                                isFavorite = favorite,
+                                program = if (catchup == null) program else null,
+                                catchup = catchup,
+                                titleOverride = vodTitle,
+                                onGoLive = vm::goLive,
+                                onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
+                                onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
+                                onPip = onPip,
+                                source = source,
+                                onSwitchSource = vm.controller::nextSource,
+                                onCaptions = { openPanel(setOf(PanelSection.TEXT)) },
+                            )
+                        }
+                    }
+                    StatusLayer(state, onRetry = vm.controller::retry)
+                    if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
+                    if (!tv) {
+                        ChannelSidePanel(
+                            visible = channelPanel,
+                            current = channel,
                             groups = groups,
                             browseGroup = browseGroup,
+                            items = browseItems,
                             onSelectGroup = vm::browse,
-                            program = if (catchup == null) program else null,
-                            player = player,
-                            isFavorite = favorite,
-                            catchup = catchup,
-                            sleepLeftMs = sleepLeft,
-                            canStartOver = vm.canStartOver && catchup == null,
-                            onPlayChannel = vm::playChannel,
-                            onTogglePause = vm.controller::togglePause,
-                            onStartOver = vm::startOver,
-                            onGoLive = vm::goLive,
-                            onOpenPanel = openPanel,
-                            onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
-                        )
-                    } else {
-                        PlayerOverlay(
-                            visible = overlayVisible,
-                            tv = false,
-                            channel = channel,
-                            player = player,
-                            sleepLeftMs = sleepLeft,
-                            onBack = { if (forcedLandscape) toggleFullscreen() else onBack() },
-                            onOpenSettings = { openPanel(PanelSection.entries.toSet()) },
-                            onInteraction = showOverlay,
-                            castButton = castButton,
-                            isFavorite = favorite,
-                            program = if (catchup == null) program else null,
-                            catchup = catchup,
-                            titleOverride = vodTitle,
-                            onGoLive = vm::goLive,
-                            onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
-                            onChannelList = if (vodTitle == null) ({ channelPanel = true }) else null,
-                            onPip = onPip,
-                            source = source,
-                            onSwitchSource = vm.controller::nextSource,
+                            onPlay = vm::playChannel,
+                            onClose = { channelPanel = false },
                         )
                     }
                 }
-                StatusLayer(state, onRetry = vm.controller::retry)
-                if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
-                if (!tv) {
-                    ChannelSidePanel(
-                        visible = channelPanel,
-                        current = channel,
-                        groups = groups,
-                        browseGroup = browseGroup,
-                        items = browseItems,
-                        onSelectGroup = vm::browse,
-                        onPlay = vm::playChannel,
-                        onClose = { channelPanel = false },
-                    )
-                }
             }
+        }
+        sheet?.let { start ->
+            PlayerSettingsSheet(
+                start = start,
+                player = player,
+                landscape = landscape,
+                aspect = aspectOverride ?: settings.aspect,
+                subtitleStyle = settings.subtitle,
+                sleepLeftMs = sleepLeft,
+                onAspect = vm::setAspect,
+                onSubtitleStyle = vm::setSubtitleStyle,
+                onAddSubtitle = vm::addSubtitle,
+                onSleep = { minutes -> if (minutes == null) vm.sleep.cancel() else vm.sleep.start(minutes) },
+                onDismiss = { sheet = null },
+            )
         }
     }
 

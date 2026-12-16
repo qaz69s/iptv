@@ -1,0 +1,390 @@
+package com.streamdeck.player.feature.playerui
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import com.streamdeck.player.core.datastore.AspectMode
+import com.streamdeck.player.core.datastore.SubtitleStyle
+import com.streamdeck.player.core.designsystem.SdTheme
+import com.streamdeck.player.core.player.TrackKind
+import com.streamdeck.player.core.player.TrackMenu
+import com.streamdeck.player.core.player.TrackOptions
+
+/** Pages of the phone settings sheet; sub-pages slide in over the main list. */
+enum class SheetPage(val parent: SheetPage?) {
+    MAIN(null), QUALITY(MAIN), AUDIO(MAIN), SUBTITLES(MAIN), MORE(MAIN), SUB_STYLE(SUBTITLES), ASPECT(MORE), SLEEP(MORE),
+}
+
+private val SHEET_SUB_SCALES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+private val SHEET_SUB_COLORS = listOf(0xFFFFFFFF.toInt(), 0xFFFFEB3B.toInt(), 0xFF8BC34A.toInt(), 0xFF4FC3F7.toInt())
+private val SHEET_SUB_BACKGROUNDS = listOf(0x00000000, 0x99000000.toInt(), 0xFF000000.toInt())
+private val SHEET_COLOR_NAMES = listOf(R.string.color_white, R.string.color_yellow, R.string.color_green, R.string.color_blue)
+private val SHEET_BG_NAMES = listOf(R.string.bg_none, R.string.bg_semi, R.string.bg_solid)
+private val SHEET_SLEEP_PRESETS = listOf(15, 30, 60, 90)
+private val SHEET_WIDTH_LANDSCAPE = 420.dp
+
+/**
+ * YouTube-style settings sheet for phones and tablets: a short list (画质 / 音轨 / 字幕 / 更多) whose sub-lists slide in
+ * inside the sheet; picking an option applies it at once. Colours follow the app theme (light or dark), unlike the
+ * controls drawn on the picture. Bottom sheet in portrait, a 420dp card on the right in landscape.
+ */
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+fun PlayerSettingsSheet(
+    start: SheetPage,
+    player: Player?,
+    landscape: Boolean,
+    aspect: AspectMode,
+    subtitleStyle: SubtitleStyle,
+    sleepLeftMs: Long?,
+    onAspect: (AspectMode) -> Unit,
+    onSubtitleStyle: (SubtitleStyle) -> Unit,
+    onAddSubtitle: (uri: String, name: String) -> Unit,
+    onSleep: (minutes: Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = SdTheme.palette
+    val ctx = LocalContext.current
+    var page by remember(start) { mutableStateOf(start) }
+    // Pages are entered forward (slide from the right) or left via the back row / BACK (slide from the left).
+    var forward by remember { mutableStateOf(true) }
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    val close: () -> Unit = { shown.targetState = false }
+    // Removed only after the slide-out finishes.
+    LaunchedEffect(shown.isIdle, shown.currentState) { if (shown.isIdle && !shown.currentState) onDismiss() }
+    BackHandler {
+        val parent = page.parent
+        if (parent != null && page != start) { forward = false; page = parent } else close()
+    }
+
+    var tracksVersion by remember { mutableIntStateOf(0) }
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
+            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) { tracksVersion++ }
+        }
+        player?.addListener(l)
+        onDispose { player?.removeListener(l) }
+    }
+    val menus = remember(player, tracksVersion) { player?.let { pl -> TrackKind.entries.associateWith { TrackOptions.menu(pl, it) } }.orEmpty() }
+    val videoLabel = rememberVideoLabel(player)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) onAddSubtitle(uri.toString(), sheetDisplayName(ctx, uri))
+    }
+    val go: (SheetPage) -> Unit = { forward = true; page = it }
+    val back: () -> Unit = { page.parent?.let { forward = false; page = it } ?: close() }
+
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close),
+            )
+        }
+        AnimatedVisibility(
+            shown,
+            enter = if (landscape) slideInHorizontally { it } + fadeIn() else slideInVertically { it },
+            exit = if (landscape) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it },
+            modifier = Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter),
+        ) {
+            val shape = if (landscape) RoundedCornerShape(16.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            BoxWithConstraints {
+                val outer = if (landscape) {
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).width(SHEET_WIDTH_LANDSCAPE)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+                Column(
+                    outer.heightIn(max = maxHeight * (if (landscape) 1f else 0.7f)).clip(shape).background(p.card, shape)
+                        .border(1.dp, p.stroke, shape)
+                        // Swallow taps so they do not reach the scrim.
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .then(if (landscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+                        .padding(vertical = 8.dp),
+                ) {
+                    if (!landscape) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).size(width = 36.dp, height = 4.dp).background(p.textTertiary.copy(alpha = 0.5f), CircleShape))
+                    }
+                    AnimatedContent(
+                        targetState = page,
+                        transitionSpec = {
+                            if (forward) {
+                                (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                            } else {
+                                (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                            }
+                        },
+                        label = "sheetPage",
+                    ) { current ->
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            when (current) {
+                                SheetPage.MAIN -> MainPage(menus, videoLabel, aspect, sleepLeftMs, go)
+                                SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
+                                SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
+                                SheetPage.SUBTITLES -> {
+                                    TrackPage(menus[TrackKind.TEXT], player, stringResource(R.string.subtitles), null, back)
+                                    SheetRow(null, stringResource(R.string.load_subtitle), null, chevron = false) {
+                                        picker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                                    }
+                                    SheetRow(null, stringResource(R.string.subtitle_style), null, chevron = true) { go(SheetPage.SUB_STYLE) }
+                                }
+                                SheetPage.MORE -> {
+                                    PageHeader(stringResource(R.string.sheet_more), back)
+                                    SheetRow(Icons.Default.AspectRatio, stringResource(R.string.aspect), stringResource(aspect.labelRes()), chevron = true) { go(SheetPage.ASPECT) }
+                                    SheetRow(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), sleepValue(sleepLeftMs), chevron = true) { go(SheetPage.SLEEP) }
+                                }
+                                SheetPage.ASPECT -> {
+                                    PageHeader(stringResource(R.string.aspect), back)
+                                    AspectMode.entries.forEach { mode -> Choice(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } }
+                                }
+                                SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
+                                SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspect: AspectMode, sleepLeftMs: Long?, go: (SheetPage) -> Unit) {
+    val auto = stringResource(R.string.track_auto)
+    val video = menus[TrackKind.VIDEO]
+    val quality = when {
+        video == null || video.isAuto -> videoLabel?.let { stringResource(R.string.quality_auto_value, it) } ?: auto
+        else -> video.options.firstOrNull { it.selected }?.format?.height?.takeIf { it > 0 }?.let { "${it}p" } ?: videoLabel ?: auto
+    }
+    val audio = menus[TrackKind.AUDIO]?.let { m ->
+        if (m.isAuto) auto else m.options.firstOrNull { it.selected }?.let { TrackOptions.label(it.format) }?.ifBlank { null } ?: auto
+    } ?: auto
+    val text = menus[TrackKind.TEXT]
+    val subs = text?.options?.firstOrNull { it.selected }?.takeIf { !text.isDisabled }?.let { TrackOptions.label(it.format).ifBlank { null } }
+        ?: stringResource(R.string.subtitles_off)
+    SheetRow(Icons.Default.Tune, stringResource(R.string.quality_short), quality, chevron = true) { go(SheetPage.QUALITY) }
+    SheetRow(Icons.Default.GraphicEq, stringResource(R.string.audio_track), audio, chevron = true) { go(SheetPage.AUDIO) }
+    SheetRow(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), subs, chevron = true) { go(SheetPage.SUBTITLES) }
+    val more = listOf(stringResource(aspect.labelRes()), sleepLeftMs?.let { formatDuration(it) }).filterNotNull().joinToString(" · ")
+    SheetRow(Icons.Default.MoreHoriz, stringResource(R.string.sheet_more), more, chevron = true) { go(SheetPage.MORE) }
+}
+
+@Composable
+private fun TrackPage(menu: TrackMenu?, player: Player?, title: String, autoDetail: String?, back: () -> Unit) {
+    PageHeader(title, back)
+    val pl = player
+    if (menu == null || pl == null) {
+        EmptyNote()
+        return
+    }
+    val isText = menu.kind == TrackKind.TEXT
+    val autoLabel = if (isText) {
+        stringResource(R.string.subtitles_off)
+    } else {
+        autoDetail?.let { stringResource(R.string.quality_auto_value, it) } ?: stringResource(R.string.track_auto)
+    }
+    val autoSelected = if (isText) menu.isDisabled || menu.options.none { it.selected } else menu.isAuto
+    Choice(autoLabel, autoSelected) { if (isText) TrackOptions.disable(pl, menu.kind) else TrackOptions.auto(pl, menu.kind) }
+    if (menu.options.isEmpty()) EmptyNote()
+    val options = if (menu.kind == TrackKind.VIDEO) menu.options.sortedByDescending { it.format.height } else menu.options
+    options.forEachIndexed { i, opt ->
+        val label = TrackOptions.label(opt.format).ifBlank { stringResource(R.string.track_n, i + 1) }
+        Choice(label, opt.selected && !autoSelected) { TrackOptions.select(pl, opt) }
+    }
+}
+
+@Composable
+private fun SleepPage(sleepLeftMs: Long?, back: () -> Unit, onSleep: (Int?) -> Unit) {
+    val p = SdTheme.palette
+    PageHeader(sleepLeftMs?.let { stringResource(R.string.sleep_remaining, formatDuration(it)) } ?: stringResource(R.string.sleep_timer), back)
+    Choice(stringResource(R.string.sleep_off), sleepLeftMs == null) { onSleep(null) }
+    SHEET_SLEEP_PRESETS.forEach { m -> Choice(stringResource(R.string.minutes, m), false) { onSleep(m) } }
+    var custom by remember { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.weight(1f).background(p.cardHigh, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (custom.isEmpty()) Text(stringResource(R.string.sleep_custom), color = p.textTertiary, style = MaterialTheme.typography.bodyMedium)
+            BasicTextField(
+                custom, { v -> custom = v.filter(Char::isDigit).take(3) }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary), cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Text(
+            stringResource(R.string.sleep_start), color = p.onAccent, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(10.dp)).background(p.accent)
+                .clickable { custom.toIntOrNull()?.takeIf { it > 0 }?.let(onSleep) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun SubStylePage(style: SubtitleStyle, onStyle: (SubtitleStyle) -> Unit, back: () -> Unit) {
+    PageHeader(stringResource(R.string.subtitle_style), back)
+    PillRow(SHEET_SUB_SCALES.map { "${(it * 100).toInt()}%" }, SHEET_SUB_SCALES.indexOf(style.scale)) { onStyle(style.copy(scale = SHEET_SUB_SCALES[it])) }
+    PillRow(SHEET_COLOR_NAMES.map { stringResource(it) }, SHEET_SUB_COLORS.indexOf(style.textColor)) { onStyle(style.copy(textColor = SHEET_SUB_COLORS[it])) }
+    PillRow(SHEET_BG_NAMES.map { stringResource(it) }, SHEET_SUB_BACKGROUNDS.indexOf(style.backgroundColor)) {
+        onStyle(style.copy(backgroundColor = SHEET_SUB_BACKGROUNDS[it]))
+    }
+}
+
+@Composable
+private fun PillRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    val p = SdTheme.palette
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Text(
+                label, color = if (on) p.onAccent else p.textPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) p.accent else p.cardHigh)
+                    .clickable { onPick(i) }.padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PageHeader(title: String, back: () -> Unit) {
+    val p = SdTheme.palette
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = back).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(com.streamdeck.player.core.designsystem.R.string.ds_back), tint = p.textPrimary, modifier = Modifier.size(22.dp))
+        Text(title, color = p.textPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 14.dp))
+    }
+    Box(Modifier.padding(bottom = 4.dp).fillMaxWidth().height(1.dp).background(p.stroke))
+}
+
+@Composable
+private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron: Boolean, onClick: () -> Unit) {
+    val p = SdTheme.palette
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = p.textPrimary, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(16.dp))
+        }
+        Text(title, color = p.textPrimary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+        if (!value.isNullOrEmpty()) {
+            Text(
+                value, color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp).widthIn(max = 180.dp),
+            )
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.textSecondary, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+    }
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+    val p = SdTheme.palette
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp)) {
+            if (selected) Icon(Icons.Default.Check, null, tint = p.accent, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label, color = if (selected) p.textPrimary else p.textSecondary, style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun EmptyNote() {
+    Text(
+        stringResource(R.string.no_tracks), color = SdTheme.palette.textTertiary, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 54.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
+private fun sleepValue(leftMs: Long?): String = leftMs?.let { formatDuration(it) } ?: stringResource(R.string.sleep_off)
+
+private fun sheetDisplayName(ctx: android.content.Context, uri: Uri): String =
+    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    } ?: uri.lastPathSegment ?: "subtitle.srt"

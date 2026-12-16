@@ -89,4 +89,6 @@
     <string name="err_audio">audio output failed to initialise</string>
     <string name="err_behind_live">fell behind the live window, try again</string>
     <string name="err_unknown">unknown playback error</string>
+    <string name="sheet_more">More</string>
+    <string name="quality_auto_value">Auto (%1$s)</string>
 </resources>
