@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -55,7 +58,7 @@ data class CatchupWindow(val start: Long, val end: Long)
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
-    savedState: SavedStateHandle,
+    private val savedState: SavedStateHandle,
     private val channels: ChannelRepository,
     private val resolver: StreamResolver,
     private val library: LibraryRepository,
@@ -79,11 +82,18 @@ class PlayerViewModel @Inject constructor(
     private val _catchup = MutableStateFlow<CatchupWindow?>(null)
     val catchup: StateFlow<CatchupWindow?> = _catchup.asStateFlow()
 
-    val isFavorite: StateFlow<Boolean> = _channel.flatMapLatest { c -> if (c == null) flowOf(false) else library.isFavorite(c) }
+    /**
+     * The derived lists only depend on these keys, so a re-import that hands us a new row for the same channel (see
+     * [ChannelRepository.track]) re-queries only what actually changed and never flashes an empty list.
+     */
+    private val channelKey = _channel.distinctUntilChangedBy { it?.let { c -> c.playlistId to c.uniqueKey } }
+    private val groupKey = _channel.distinctUntilChangedBy { it?.let { c -> c.playlistId to c.groupId } }
+
+    val isFavorite: StateFlow<Boolean> = channelKey.flatMapLatest { c -> if (c == null) flowOf(false) else library.isFavorite(c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Now/next for the overlay (spec §4.3 覆盖层). */
-    val program: StateFlow<OverlayProgram?> = _channel.flatMapLatest { c ->
+    val program: StateFlow<OverlayProgram?> = channelKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(null)
         } else {
@@ -94,7 +104,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Today's programmes of the channel (phone “节目单” tab), real time, from local midnight to next morning. */
-    val schedule: StateFlow<List<Program>> = _channel.flatMapLatest { c ->
+    val schedule: StateFlow<List<Program>> = channelKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -105,7 +115,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Channels of the current group with now/next (TV zapping list, phone “同组频道”). Hidden while locked. */
-    val groupItems: StateFlow<List<ChannelListItem>> = _channel.flatMapLatest { c ->
+    val groupItems: StateFlow<List<ChannelListItem>> = groupKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -129,7 +139,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Channels of the browsed group (or favourites) with now/next. */
-    val browseItems: StateFlow<List<ChannelListItem>> = combine(_channel, _browseGroup, ::Pair).flatMapLatest { (c, g) ->
+    val browseItems: StateFlow<List<ChannelListItem>> = combine(groupKey, _browseGroup, ::Pair).flatMapLatest { (c, g) ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -185,6 +195,13 @@ class PlayerViewModel @Inject constructor(
     private var liveChannel: ChannelEntity? = null
 
     init {
+        // Keep the playing channel's row current: a background playlist refresh replaces every row (new id / groupId,
+        // sometimes a new uniqueKey), and the group list / schedule queried with the stale ids came back empty.
+        viewModelScope.launch {
+            _channel.filterNotNull().distinctUntilChangedBy { it.id }.collectLatest { c ->
+                channels.track(c).collect { updated -> if (_channel.value?.id == c.id) onRowReplaced(c, updated) }
+            }
+        }
         viewModelScope.launch {
             controller.readySource.collect { r ->
                 val c = liveChannel ?: return@collect
@@ -194,11 +211,27 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun onRowReplaced(old: ChannelEntity, updated: ChannelEntity) {
+        if (liveChannel?.id == old.id) liveChannel = updated
+        _channel.value = updated
+        rememberChannel(updated)
+    }
+
+    /** Persists what is playing so a recreated screen (or a process restored after death) resumes this channel. */
+    private fun rememberChannel(c: ChannelEntity) {
+        savedState[ARG_CHANNEL_ID] = c.id
+        savedState[KEY_PLAYLIST_ID] = c.playlistId
+        savedState[KEY_UNIQUE_KEY] = c.uniqueKey
+    }
+
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
         _channel.value = c
         _catchup.value = null
+        rememberChannel(c)
+        savedState.remove<Long>(PlayerArgs.CATCHUP_START)
+        savedState.remove<Long>(PlayerArgs.CATCHUP_END)
         val stream = resolver.resolve(c)
         val pref = settingsRepo.preferredLine(c.playlistId, c.uniqueKey)
         // A remembered line from the remote list needs that list first (cached after the first fetch).
@@ -229,6 +262,9 @@ class PlayerViewModel @Inject constructor(
             return
         }
         _catchup.value = CatchupWindow(startMs, endMs)
+        rememberChannel(c)
+        savedState[PlayerArgs.CATCHUP_START] = startMs
+        savedState[PlayerArgs.CATCHUP_END] = endMs
         livePrimary = null
         start(c.name, c.logoUrl, stream, live = false, startPositionMs = 0)
     }
@@ -347,10 +383,18 @@ class PlayerViewModel @Inject constructor(
             val start: Long? = savedState[PlayerArgs.CATCHUP_START]
             val end: Long? = savedState[PlayerArgs.CATCHUP_END]
             viewModelScope.launch {
-                val c = channels.get(id) ?: return@launch
+                val c = restoreChannel(id) ?: return@launch
                 if (start != null && end != null) playCatchup(c, start, end) else playLive(c)
             }
         }
+    }
+
+    /** The channel by id, or (after a re-import changed the ids) by the playlist + key saved with it. */
+    private suspend fun restoreChannel(id: Long): ChannelEntity? {
+        channels.get(id)?.takeIf { !it.pending }?.let { return it }
+        val pid: Long = savedState[KEY_PLAYLIST_ID] ?: return null
+        val key: String = savedState[KEY_UNIQUE_KEY] ?: return null
+        return channels.byKey(pid, key)
     }
 
     override fun onCleared() {
@@ -368,6 +412,8 @@ class PlayerViewModel @Inject constructor(
 
     companion object {
         const val ARG_CHANNEL_ID = "channelId"
+        private const val KEY_PLAYLIST_ID = "playingPlaylistId"
+        private const val KEY_UNIQUE_KEY = "playingUniqueKey"
         const val NUMBER_TIMEOUT_MS = 2_000L
 
         /** Pseudo group id of the favourites tab in the channel list. */

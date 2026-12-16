@@ -153,6 +153,18 @@ interface ChannelDao {
 
     @Query("SELECT * FROM channel WHERE id = :id") suspend fun get(id: Long): ChannelEntity?
 
+    /** One channel row, re-emitted when it changes; null once a re-import has replaced it. */
+    @Query("SELECT * FROM channel WHERE id = :id") fun observe(id: Long): Flow<ChannelEntity?>
+
+    /** Live rows that may be the re-imported version of a channel (same key, same tvg-id or same name). */
+    @Query(
+        "SELECT * FROM channel WHERE playlistId = :pid AND pending = 0 " +
+            "AND (uniqueKey = :key OR (:tvgId IS NOT NULL AND tvgId = :tvgId) OR name = :name)",
+    )
+    suspend fun successorCandidates(pid: Long, key: String, tvgId: String?, name: String): List<ChannelEntity>
+
+    @Query("SELECT COUNT(*) FROM channel WHERE playlistId = :pid AND pending = 0") fun observeLiveCount(pid: Long): Flow<Int>
+
     @Query(
         "SELECT c.* FROM channel c JOIN channel_group g ON g.id = c.groupId WHERE c.playlistId = :pid AND c.pending = 0 " +
             "AND c.hidden = 0 AND g.hidden = 0 AND (:includeLocked = 1 OR (c.locked = 0 AND g.locked = 0)) " +
