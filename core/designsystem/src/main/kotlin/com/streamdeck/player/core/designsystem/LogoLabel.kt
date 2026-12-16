@@ -33,21 +33,26 @@ fun logoInitials(name: String): String {
     val bar = base.indexOfFirst { it == '｜' || it == '丨' }
     if (bar > 0 && base.substring(bar + 1).any { it.isLetterOrDigit() }) base = base.substring(bar + 1)
 
-    val latin = LATIN_WORD.findAll(base).map { it.value }.filter { it.uppercase() !in TAG_WORDS }.toList()
-    if (latin.isNotEmpty()) {
-        val first = latin.first()
-        if (first.length in 2..4) return first.uppercase()
-        if (first.length == 5 && first.any { it.isDigit() }) return first.uppercase() // CCTV1, TVB88 …
-        if (first.length > 4) {
-            val long = latin.takeWhile { it.length > 1 }.take(3)
-            return if (long.size >= 2) long.joinToString("") { it.first().toString() }.uppercase() else first.take(4).uppercase()
-        }
-        // single letter (“E 頻道”): fall through to CJK / generic handling below
-    }
-
     val cjk = base.filter { it.isCjk() }
-    if (cjk.isNotEmpty()) return cjk.take(2)
+    return latinLabel(base) ?: cjk.take(2).ifEmpty { genericLabel(base) }
+}
 
+/** Label from the first meaningful Latin word, or null when there is none (single letters don't count). */
+private fun latinLabel(base: String): String? {
+    val latin = LATIN_WORD.findAll(base).map { it.value }.filter { it.uppercase() !in TAG_WORDS }.toList()
+    val first = latin.firstOrNull() ?: return null
+    return when {
+        first.length in 2..4 -> first.uppercase()
+        first.length == 5 && first.any { it.isDigit() } -> first.uppercase() // CCTV1, TVB88 …
+        first.length > 4 -> {
+            val long = latin.takeWhile { it.length > 1 }.take(3)
+            if (long.size >= 2) long.joinToString("") { it.first().toString() }.uppercase() else first.take(4).uppercase()
+        }
+        else -> null
+    }
+}
+
+private fun genericLabel(base: String): String {
     val words = base.split(INITIALS_SPLIT).map { w -> w.filter { it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
     if (words.isEmpty()) return "TV"
     val first = words.first()

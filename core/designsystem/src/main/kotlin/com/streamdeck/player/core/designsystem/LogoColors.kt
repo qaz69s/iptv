@@ -43,15 +43,27 @@ internal object LogoColorCache {
  */
 internal fun computeLogoPlate(source: Bitmap): Color {
     val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE) {
-        source.copy(Bitmap.Config.ARGB_8888, false) ?: return LOGO_PLATE_DARK
+        source.copy(Bitmap.Config.ARGB_8888, false)
     } else {
         source
     }
+    val stats = bmp?.takeIf { it.width > 0 && it.height > 0 }?.let { sampleLogo(it) }
+    if (bmp == null || stats == null) return LOGO_PLATE_DARK
+    val palette = Palette.from(bmp).maximumColorCount(12).clearFilters().generate()
+    return if (stats.coverage > 0.85f) {
+        // The logo brings its own background: continue it.
+        palette.dominantSwatch?.rgb?.let { Color(it) } ?: LOGO_PLATE_DARK
+    } else {
+        plateForTransparent(stats, palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb)
+    }
+}
+
+private class LogoStats(val coverage: Float, val meanLum: Double, val meanSat: Double, val lightShare: Float, val darkShare: Float)
+
+/** Samples a coarse grid (≤ 32×32) for coverage and brightness of the visible pixels; null when fully transparent. */
+private fun sampleLogo(bmp: Bitmap): LogoStats? {
     val w = bmp.width
     val h = bmp.height
-    if (w <= 0 || h <= 0) return LOGO_PLATE_DARK
-
-    // Sample a coarse grid (≤ 32×32) for coverage and brightness of the visible pixels.
     val step = maxOf(1, maxOf(w, h) / 32)
     var total = 0
     var opaque = 0
@@ -60,10 +72,8 @@ internal fun computeLogoPlate(source: Bitmap): Color {
     var dark = 0
     var satSum = 0.0
     val hsl = FloatArray(3)
-    var y = 0
-    while (y < h) {
-        var x = 0
-        while (x < w) {
+    for (y in 0 until h step step) {
+        for (x in 0 until w step step) {
             val c = bmp.getPixel(x, y)
             total++
             if ((c ushr 24) >= 0x80) {
@@ -75,38 +85,23 @@ internal fun computeLogoPlate(source: Bitmap): Color {
                 ColorUtils.colorToHSL(c, hsl)
                 satSum += hsl[1]
             }
-            x += step
-        }
-        y += step
-    }
-    if (opaque == 0) return LOGO_PLATE_DARK
-
-    val coverage = opaque.toFloat() / total
-    val meanLum = lumSum / opaque
-    val meanSat = satSum / opaque
-    val palette = Palette.from(bmp).maximumColorCount(12).clearFilters().generate()
-
-    // The logo brings its own background: continue it.
-    if (coverage > 0.85f) {
-        val dominant = palette.dominantSwatch?.rgb ?: return LOGO_PLATE_DARK
-        return Color(dominant)
-    }
-
-    val lightShare = light.toFloat() / opaque
-    val darkShare = dark.toFloat() / opaque
-    return when {
-        lightShare > 0.55f || (meanLum > 0.7 && meanSat < 0.25) -> LOGO_PLATE_DARK
-        darkShare > 0.55f || (meanLum < 0.2 && meanSat < 0.35) -> LOGO_PLATE_LIGHT
-        else -> {
-            val accent = palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb
-            if (accent == null) {
-                if (meanLum > 0.5) LOGO_PLATE_DARK else LOGO_PLATE_LIGHT
-            } else if (meanLum > 0.6) {
-                // light-ish colourful logo: deep tint keeps it readable
-                Color(ColorUtils.blendARGB(accent, 0xFF1E2230.toInt(), 0.82f))
-            } else {
-                Color(ColorUtils.blendARGB(accent, 0xFFF2F3F5.toInt(), 0.88f))
-            }
         }
     }
+    if (opaque == 0) return null
+    return LogoStats(
+        coverage = opaque.toFloat() / total,
+        meanLum = lumSum / opaque,
+        meanSat = satSum / opaque,
+        lightShare = light.toFloat() / opaque,
+        darkShare = dark.toFloat() / opaque,
+    )
+}
+
+private fun plateForTransparent(s: LogoStats, accent: Int?): Color = when {
+    s.lightShare > 0.55f || (s.meanLum > 0.7 && s.meanSat < 0.25) -> LOGO_PLATE_DARK
+    s.darkShare > 0.55f || (s.meanLum < 0.2 && s.meanSat < 0.35) -> LOGO_PLATE_LIGHT
+    accent == null -> if (s.meanLum > 0.5) LOGO_PLATE_DARK else LOGO_PLATE_LIGHT
+    // light-ish colourful logo: a deep tint keeps it readable
+    s.meanLum > 0.6 -> Color(ColorUtils.blendARGB(accent, 0xFF1E2230.toInt(), 0.82f))
+    else -> Color(ColorUtils.blendARGB(accent, 0xFFF2F3F5.toInt(), 0.88f))
 }

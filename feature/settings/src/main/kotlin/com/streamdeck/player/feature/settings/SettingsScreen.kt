@@ -228,11 +228,7 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                         pick(theme, themeOpts, s.theme) { v -> vm.update { it.copy(theme = v as ThemeMode) } }
                     }
                     AccentRow(s.accentIndex) { i -> vm.update { it.copy(accentIndex = i) } }
-                    val logoShape = stringResource(R.string.logo_shape)
-                    val logoShapeOpts = LogoShape.entries.map { Choice<Any>(it, stringResource(it.label())) }
-                    SettingsRow(logoShape, icon = Icons.Default.CropSquare, tint = p.hueBlue, value = stringResource(s.logoShape.label())) {
-                        pick(logoShape, logoShapeOpts, s.logoShape) { v -> vm.update { it.copy(logoShape = v as LogoShape) } }
-                    }
+                    LogoShapeRow(s.logoShape, open = { dialog = it }) { v -> vm.update { it.copy(logoShape = v) } }
                     val font = stringResource(R.string.font_size)
                     SettingsRow(font, icon = Icons.Default.FormatSize, tint = p.hueBlue, value = "${(s.fontScale * 100).roundToInt()}%") {
                         pick(font, FONT_SCALES.map { Choice<Any>(it, "${(it * 100).roundToInt()}%") }, s.fontScale) { v -> vm.update { it.copy(fontScale = v as Float) } }
@@ -314,6 +310,15 @@ private fun messageText(m: SettingsMessage): String = when (m) {
     is SettingsMessage.Restored -> buildString {
         append(stringResource(R.string.restore_done, m.result.playlists, m.result.favorites))
         if (m.result.needPassword.isNotEmpty()) append("\n").append(stringResource(R.string.restore_need_password, m.result.needPassword.joinToString()))
+    }
+}
+
+@Composable
+private fun LogoShapeRow(selected: LogoShape, open: (Dialog) -> Unit, onPick: (LogoShape) -> Unit) {
+    val title = stringResource(R.string.logo_shape)
+    val options = LogoShape.entries.map { Choice<Any>(it, stringResource(it.label())) }
+    SettingsRow(title, icon = Icons.Default.CropSquare, tint = SdTheme.palette.hueBlue, value = stringResource(selected.label())) {
+        open(Dialog.Pick(title, options, selected) { v -> onPick(v as LogoShape) })
     }
 }
 
