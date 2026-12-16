@@ -119,7 +119,7 @@ fun MiniPlayerBar(
                     val fullW = constraints.maxWidth + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
                     launch { width.animateTo(fullW, SdMotion.spec()) }
                     pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.spec())
-                    expand()
+                    FrameHandoff.capture { expand() }
                 }
             }
         }

@@ -2,6 +2,9 @@
 
 package com.streamdeck.player.feature.playerui
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,9 +33,12 @@ import com.streamdeck.player.core.datastore.SubtitleStyle
 @Composable
 fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modifier: Modifier = Modifier) {
     var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+    // The picture of the view that showed the player just before us, kept on top until our surface has a frame.
+    var still by remember { mutableStateOf(FrameHandoff.take()) }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+            override fun onRenderedFirstFrame() { still = null }
         }
         player?.addListener(l)
         videoSize = player?.videoSize ?: VideoSize.UNKNOWN
@@ -62,6 +68,7 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             },
             update = { v ->
                 if (v.player !== player) v.player = player
+                if (player != null) FrameHandoff.attached(v)
                 v.resizeMode = when (aspect) {
                     AspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -77,8 +84,11 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
                     setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.scale)
                 }
             },
-            onRelease = { it.player = null },
+            onRelease = { FrameHandoff.detached(it); it.player = null },
             modifier = sized,
         )
+        still?.let { b ->
+            Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = sized)
+        }
     }
 }

@@ -220,8 +220,13 @@ fun PlayerScreen(
     val minimizeAt: (Offset) -> Unit = { _ ->
         val g = videoGeometry
         val s = minimizeScale(minimizeDrag, g.pageHeight)
-        vm.minimize(fromX = g.left + g.width * (1f - s), fromY = g.top + minimizeDrag, fromWidth = g.width * s)
-        onBack()
+        val fromX = g.left + g.width * (1f - s)
+        val fromY = g.top + minimizeDrag
+        val fromW = g.width * s
+        FrameHandoff.capture {
+            vm.minimize(fromX = fromX, fromY = fromY, fromWidth = fromW)
+            onBack()
+        }
     }
     BackHandler {
         when {
@@ -299,9 +304,11 @@ fun PlayerScreen(
             overlayVisible = false
             channelPanel = false
             transition.enter(videoOnly = fullscreen) {
-                forcedLandscape = true
-                portraitLock = false
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                FrameHandoff.capture {
+                    forcedLandscape = true
+                    portraitLock = false
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
             }
         }
     }
@@ -310,9 +317,11 @@ fun PlayerScreen(
             overlayVisible = false
             channelPanel = false
             transition.exit {
-                forcedLandscape = false
-                portraitLock = true
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                FrameHandoff.capture {
+                    forcedLandscape = false
+                    portraitLock = true
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                }
             }
         }
     }
@@ -602,11 +611,9 @@ private fun RotationWindowStyle(activity: Activity?, active: Boolean) {
         w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
         // No tilted rotation animation: the picture switches straight to landscape / portrait.
         w.attributes = w.attributes.also {
-            it.rotationAnimation = if (android.os.Build.VERSION.SDK_INT >= 26) {
-                WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
-            } else {
-                WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
-            }
+            // Jump-cut: SEAMLESS silently falls back to the tilted rotate animation whenever the layout changes
+            // with the rotation (ours does), which was the skewed frame.
+            it.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
         }
         onDispose {
             w.setBackgroundDrawable(previousBackground)
