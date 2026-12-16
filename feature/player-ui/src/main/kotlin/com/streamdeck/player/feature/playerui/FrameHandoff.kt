@@ -23,7 +23,17 @@ internal object FrameHandoff {
     private var stamp = 0L
 
     /** Called by a video view when it becomes the one showing the player. */
-    fun attached(view: PlayerView) { current = WeakReference(view) }
+    fun attached(view: PlayerView) {
+        if (current?.get() === view) return
+        current = WeakReference(view)
+        val l = onNextAttach ?: return
+        onNextAttach = null
+        // One frame later the new view has its surface (or its still on top) on screen.
+        view.post { view.postOnAnimation { l() } }
+    }
+
+    /** Run once when a different video view takes the player over (the growing mini window waits for this). */
+    var onNextAttach: (() -> Unit)? = null
 
     fun detached(view: PlayerView) { if (current?.get() === view) current = null }
 
@@ -45,6 +55,9 @@ internal object FrameHandoff {
             }, Handler(Looper.getMainLooper()))
         }.onFailure { still = null; then() }
     }
+
+    /** The picture just copied, without handing it over. */
+    fun peek(): Bitmap? = still?.takeIf { SystemClock.uptimeMillis() - stamp < MAX_AGE_MS }
 
     /** The picture copied just before this switch, handed to the first video view that asks (once). */
     fun take(): Bitmap? {

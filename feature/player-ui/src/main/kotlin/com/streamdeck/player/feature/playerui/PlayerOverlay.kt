@@ -232,9 +232,15 @@ private fun VodControls(player: Player, tv: Boolean, onInteraction: () -> Unit) 
 
 @Composable
 fun BoxScope.StatusLayer(state: PlaybackState, onRetry: () -> Unit, connecting: Boolean = false) {
+    // A spinner only for a real stall: short rebuffers (switching views, zapping, a slow segment) stay quiet.
+    var stalled by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state is PlaybackState.Buffering) {
+        stalled = false
+        if (state is PlaybackState.Buffering) { kotlinx.coroutines.delay(SPINNER_DELAY_MS); stalled = true }
+    }
     when (state) {
         // While the first picture is on its way the connecting poster shows its own spinner.
-        PlaybackState.Buffering -> if (!connecting) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        PlaybackState.Buffering -> if (!connecting && stalled) CircularProgressIndicator(Modifier.align(Alignment.Center))
         is PlaybackState.Reconnecting -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator()
             Text(
@@ -352,3 +358,6 @@ fun BoxScope.ConnectingPoster(channel: ChannelEntity?, compact: Boolean = false)
         }
     }
 }
+
+
+private const val SPINNER_DELAY_MS = 450L

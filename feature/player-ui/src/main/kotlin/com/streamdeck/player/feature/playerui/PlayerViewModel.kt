@@ -400,7 +400,7 @@ class PlayerViewModel @Inject constructor(
         run {
             // Any player screen takes playback over from the mini bar.
             val miniChannel = mini.info.value?.channelId
-            mini.clear()
+            mini.open()
             val vodKey: String? = savedState[PlayerArgs.VOD_KEY]
             if (vodKey != null) {
                 viewModelScope.launch { playVod(vodKey) }

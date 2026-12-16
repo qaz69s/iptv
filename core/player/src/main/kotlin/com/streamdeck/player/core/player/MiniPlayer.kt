@@ -26,25 +26,53 @@ class MiniPlayer @Inject constructor() {
         val fromWidth: Float = Float.NaN,
     )
 
+    /**
+     * What the floating window shows: [info] while minimised; [handoff] for the window that just grew back into the
+     * player — it stays drawn on top (with the last picture) until the player screen's own video view has the stream,
+     * so there is never a moment with no video view. One flow, so the two never disagree for a frame.
+     */
+    data class Window(val info: Info? = null, val handoff: Info? = null) {
+        val shown: Info? get() = info ?: handoff
+    }
+
     /** Set while the mini window grows back into the player, so the player screen opens without its own transition. */
     @Volatile
     var expanding: Boolean = false
 
+    private val _window = MutableStateFlow(Window())
+    val window: StateFlow<Window> = _window.asStateFlow()
+
     private val _info = MutableStateFlow<Info?>(null)
     val info: StateFlow<Info?> = _info.asStateFlow()
 
-    fun minimize(info: Info) { _info.value = info }
+    private fun set(info: Info?, handoff: Info?) {
+        _info.value = info
+        _window.value = Window(info, handoff)
+    }
+
+    fun minimize(info: Info) = set(info, null)
+
+    /** The player screen opens: the window leaves, but if it is growing into the player it lingers as the handoff. */
+    fun open() {
+        val h = if (expanding) _info.value else null
+        expanding = false
+        set(null, h)
+    }
+
+    fun endHandoff() {
+        if (_window.value.handoff != null) set(_info.value, null)
+    }
 
     fun clear() {
         expanding = false
-        _info.value = null
+        set(null, null)
     }
 
     /** Leaves the mini bar; true when [channelId] is the minimised live channel, so its stream can be kept as is. */
     fun takeOver(channelId: Long): Boolean {
         expanding = false
         val i = _info.value
-        _info.value = null
+        set(null, null)
         return i?.channelId == channelId
     }
 }

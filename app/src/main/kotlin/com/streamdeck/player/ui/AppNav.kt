@@ -258,10 +258,14 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             }
         } else {
             val showTabs = PHONE_TABS.any { it.route == current }
-            val miniInfo by root.mini.info.collectAsStateWithLifecycle()
+            val miniWindow by root.mini.window.collectAsStateWithLifecycle()
+            val miniInfo = miniWindow.info
             val sharedPlayer by root.controller.playerFlow.collectAsStateWithLifecycle()
             val onPlayer = current == Routes.PLAYER || current == Routes.VOD_PLAYER || current == Routes.CATCHUP_PLAYER
+            val handoff = miniWindow.handoff
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
+            // Safety net: never let a handed-over window linger if the player view never reported in.
+            LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
             CompositionLocalProvider(
                 LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
@@ -282,7 +286,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     FloatingTabs(nav, current)
                 }
             }
-            info?.let { i ->
+            (info ?: handoff)?.let { i ->
                 // Floating mini player (YouTube style) above the tab bar; draggable to any corner.
                 MiniPlayerBar(
                     info = i,
@@ -295,6 +299,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     modifier = Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
                     expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
                     insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
+                    onHandedOver = root.mini::endHandoff,
                 )
             }
         }

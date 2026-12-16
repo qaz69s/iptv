@@ -148,7 +148,8 @@ fun PlayerScreen(
         onDispose { if (prev != null) c.isAppearanceLightStatusBars = prev }
     }
 
-    var overlayVisible by remember { mutableStateOf(true) }
+    // Grown out of the mini window: no controls popping up over the picture as it lands.
+    var overlayVisible by remember { mutableStateOf(!vm.openedFromMini) }
     var overlayTick by remember { mutableIntStateOf(0) }
     // TV: channel drawer inside the overlay (◀ / red key) and the 节目单 drawer (▶ / green key).
     var tvChannels by remember { mutableStateOf(false) }

@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
+import androidx.compose.ui.graphics.asImageBitmap
 import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,7 +77,10 @@ fun MiniPlayerBar(
     insets: PaddingValues = PaddingValues(),
     /** Where the portrait player's video sits (window px from the top) — the window grows back to it when tapped. */
     expandTop: Float = 0f,
+    /** The player screen's video view has taken over: the window can go. */
+    onHandedOver: () -> Unit = {},
 ) {
+    val handedOverCb by rememberUpdatedState(onHandedOver)
     val p = SdTheme.palette
     val playing = rememberIsPlaying(player)
     val expand by rememberUpdatedState(onExpand)
@@ -99,10 +103,15 @@ fun MiniPlayerBar(
         val pos = remember(info) { Animatable(Offset(maxX, maxY), Offset.VectorConverter) }
         val width = remember(info) { Animatable(winW) }
         var expanding by remember(info) { mutableStateOf(false) }
+        // Our own surface goes black the moment the player screen takes the stream, so the last picture covers it.
+        var handoffStill by remember(info) { mutableStateOf<android.graphics.Bitmap?>(null) }
+        // Not drawn until it is placed where the video was (otherwise one frame flashes in the bottom-right corner).
+        var placed by remember(info) { mutableStateOf(!handedOver) }
         LaunchedEffect(info, origin) {
             if (handedOver && origin != Offset.Zero) {
                 pos.snapTo(Offset(info.fromX - origin.x, info.fromY - origin.y))
                 width.snapTo(info.fromWidth)
+                placed = true
                 launch { width.animateTo(winW, spring(dampingRatio = 0.85f, stiffness = 380f)) }
                 pos.animateTo(corner(pos.value), spring(dampingRatio = 0.85f, stiffness = 380f))
             }
@@ -119,7 +128,11 @@ fun MiniPlayerBar(
                     val fullW = constraints.maxWidth + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
                     launch { width.animateTo(fullW, SdMotion.spec()) }
                     pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.spec())
-                    FrameHandoff.capture { expand() }
+                    FrameHandoff.capture {
+                        handoffStill = FrameHandoff.peek()
+                        FrameHandoff.onNextAttach = { handedOverCb() }
+                        expand()
+                    }
                 }
             }
         }
@@ -131,6 +144,7 @@ fun MiniPlayerBar(
                 .size(WINDOW_WIDTH, WINDOW_WIDTH * 9f / 16f)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0f)
+                    alpha = if (placed) 1f else 0f
                     scaleX = width.value / winW
                     scaleY = scaleX
                     this.shape = shape
@@ -152,6 +166,12 @@ fun MiniPlayerBar(
                 .pointerInput(Unit) { detectTapGestures { grow() } },
         ) {
             VideoSurface(player, AspectMode.FIT, SubtitleStyle())
+            handoffStill?.let {
+                androidx.compose.foundation.Image(
+                    it.asImageBitmap(), null, Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                )
+            }
             if (!expanding) {
                 MiniButton(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
