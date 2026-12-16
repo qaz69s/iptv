@@ -58,6 +58,7 @@ data class CatchupWindow(val start: Long, val end: Long)
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
+    private val mini: com.streamdeck.player.core.player.MiniPlayer,
     private val savedState: SavedStateHandle,
     private val channels: ChannelRepository,
     private val resolver: StreamResolver,
@@ -255,6 +256,26 @@ class PlayerViewModel @Inject constructor(
         library.recordWatch(c)
     }
 
+    /** Takes over the live stream the mini bar kept playing, without opening it again. */
+    private suspend fun adoptLive(c: ChannelEntity) {
+        _channel.value = c
+        _catchup.value = null
+        rememberChannel(c)
+        livePrimary = resolver.resolve(c).url
+        liveChannel = c
+    }
+
+    /**
+     * Shrinks the player into the mini bar (phone portrait, live only): the screen then closes but [onCleared] leaves
+     * playback running. False when there is nothing to keep playing.
+     */
+    fun minimize(dropX: Float = 1f, dropY: Float = 1f): Boolean {
+        val c = _channel.value ?: return false
+        if (_vodTitle.value != null || _catchup.value != null || controller.playerFlow.value == null) return false
+        mini.minimize(com.streamdeck.player.core.player.MiniPlayer.Info(c.id, c.name, program.value?.title, c.logoUrl, dropX, dropY))
+        return true
+    }
+
     private suspend fun playCatchup(c: ChannelEntity, startMs: Long, endMs: Long) {
         _channel.value = c
         val stream = runCatching { resolver.resolveCatchup(c, startMs, endMs) }.getOrElse {
@@ -374,6 +395,9 @@ class PlayerViewModel @Inject constructor(
 
     init {
         run {
+            // Any player screen takes playback over from the mini bar.
+            val miniChannel = mini.info.value?.channelId
+            mini.clear()
             val vodKey: String? = savedState[PlayerArgs.VOD_KEY]
             if (vodKey != null) {
                 viewModelScope.launch { playVod(vodKey) }
@@ -382,9 +406,15 @@ class PlayerViewModel @Inject constructor(
             val id: Long = checkNotNull(savedState[ARG_CHANNEL_ID])
             val start: Long? = savedState[PlayerArgs.CATCHUP_START]
             val end: Long? = savedState[PlayerArgs.CATCHUP_END]
+            // Coming back from the mini bar on the same live channel: keep the running stream (no reload).
+            val resumeMini = miniChannel == id && start == null && controller.playerFlow.value != null
             viewModelScope.launch {
                 val c = restoreChannel(id) ?: return@launch
-                if (start != null && end != null) playCatchup(c, start, end) else playLive(c)
+                when {
+                    start != null && end != null -> playCatchup(c, start, end)
+                    resumeMini -> adoptLive(c)
+                    else -> playLive(c)
+                }
             }
         }
     }
@@ -406,8 +436,11 @@ class PlayerViewModel @Inject constructor(
             val dur = p.duration
             kotlinx.coroutines.GlobalScope.launch { vodRepo.saveProgress(key, pos, dur) }
         }
-        controller.stop()
-        sleep.cancel()
+        // Minimised: the mini bar owns playback now (its close button stops it).
+        if (mini.info.value == null) {
+            controller.stop()
+            sleep.cancel()
+        }
     }
 
     companion object {

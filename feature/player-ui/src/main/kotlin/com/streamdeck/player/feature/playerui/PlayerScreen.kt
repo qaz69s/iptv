@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -76,6 +82,13 @@ private const val TIMESHIFT_STEP_MS = 60_000L
 /** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
 private const val LIVE_BACK_STEP_MS = 25_000L
 private const val TV_HOLD_SPEED = 2f
+/** Fraction of the screen height a drag needs to reach the smallest preview size. */
+private const val MINIMIZE_FULL_DRAG = 0.6f
+private const val MINIMIZE_MAX_SHRINK = 0.55f
+private const val MINIMIZE_MAX_FADE = 0.3f
+/** Remote colour keys (no named constant in Compose's Key). */
+private val KEY_RED = Key(android.view.KeyEvent.KEYCODE_PROG_RED)
+private val KEY_GREEN = Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 /**
@@ -180,10 +193,26 @@ fun PlayerScreen(
         if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(overlayVisible) { if (!overlayVisible) tvChannels = false }
+    // Phone portrait, live: BACK / the back arrow / a drag down shrink the player into the mini bar (playback continues).
+    var minimizeDrag by remember { mutableFloatStateOf(0f) }
+    val canMinimize = !tv && !fullscreen && !inPip && vodTitle == null && catchup == null
+    val leave: () -> Unit = {
+        if (canMinimize) vm.minimize()
+        onBack()
+    }
+    val screenPx = with(LocalDensity.current) {
+        val cfg = LocalConfiguration.current
+        Size(cfg.screenWidthDp.dp.toPx(), cfg.screenHeightDp.dp.toPx())
+    }
+    // Drag down: the mini player appears where the finger let go (it then settles in the nearest corner).
+    val minimizeAt: (Offset) -> Unit = { at ->
+        vm.minimize((at.x / screenPx.width).coerceIn(0f, 1f), (at.y / screenPx.height).coerceIn(0f, 1f))
+        onBack()
+    }
     BackHandler {
         when {
             numberBuffer.isNotEmpty() -> vm.commitNumber()
-            else -> onBack()
+            else -> leave()
         }
     }
     // Registered later → wins while enabled: BACK first closes the TV overlay / leaves forced full screen.
@@ -212,8 +241,8 @@ fun PlayerScreen(
                         }
                         true
                     }
-                    e.type == KeyEventType.KeyDown && e.key == Key.ProgRed && vodTitle == null -> { tvChannels = true; true }
-                    e.type == KeyEventType.KeyDown && e.key == Key.ProgGreen && vodTitle == null -> { overlayVisible = false; tvSchedule = true; true }
+                    e.type == KeyEventType.KeyDown && e.key == KEY_RED && vodTitle == null -> { tvChannels = true; true }
+                    e.type == KeyEventType.KeyDown && e.key == KEY_GREEN && vodTitle == null -> { overlayVisible = false; tvSchedule = true; true }
                     else -> handleOverlayKey(e, vm) { openPanel(PanelSection.entries.toSet()) }
                 }
             }
@@ -242,8 +271,8 @@ fun PlayerScreen(
                 }
                 true
             }
-            tv && e.type == KeyEventType.KeyDown && e.key == Key.ProgRed && vodTitle == null -> { showOverlay(); tvChannels = true; true }
-            tv && e.type == KeyEventType.KeyDown && e.key == Key.ProgGreen && vodTitle == null -> { tvSchedule = true; true }
+            tv && e.type == KeyEventType.KeyDown && e.key == KEY_RED && vodTitle == null -> { showOverlay(); tvChannels = true; true }
+            tv && e.type == KeyEventType.KeyDown && e.key == KEY_GREEN && vodTitle == null -> { tvSchedule = true; true }
             else -> handleKey(e, vm, ctx, player, showOverlay, toggleOverlay = { if (overlayVisible) overlayVisible = false else showOverlay() }) {
                 openPanel(PanelSection.entries.toSet())
             }
@@ -296,6 +325,8 @@ fun PlayerScreen(
             onFullscreenDragEnd = { commit -> if (!commit) transition.springBack() },
             onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
             onHeldFeedback = { heldFeedback = it },
+            onMinimize = if (canMinimize) minimizeAt else null,
+            onMinimizeDrag = { minimizeDrag = it },
         )
     }
 
@@ -306,9 +337,19 @@ fun PlayerScreen(
                 favorite = favorite, schedule = schedule, groupItems = groupItems,
                 aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
                 controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
-                gestures = gestures, onBack = onBack, castButton = castButton,
+                gestures = gestures, onBack = leave, castButton = castButton,
                 onOpenPanel = openPanel, onFullscreen = enterFullscreen, onPip = onPip, source = source, transition = transition,
-                modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
+                modifier = Modifier
+                    .graphicsLayer {
+                        // Follows the finger 1:1 while dragging down and shrinks towards the right, like YouTube.
+                        val progress = (minimizeDrag / (size.height * MINIMIZE_FULL_DRAG).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(1f, 0f)
+                        translationY = minimizeDrag
+                        scaleX = 1f - progress * MINIMIZE_MAX_SHRINK
+                        scaleY = scaleX
+                        alpha = 1f - progress * MINIMIZE_MAX_FADE
+                    }
+                    .focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
             )
         } else {
             Box(

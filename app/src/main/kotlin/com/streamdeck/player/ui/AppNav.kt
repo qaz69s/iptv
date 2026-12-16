@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +73,9 @@ import com.streamdeck.player.feature.epg.ChannelProgramsScreen
 import com.streamdeck.player.feature.epg.EpgGridScreen
 import com.streamdeck.player.feature.epg.EpgViewModelArgs
 import com.streamdeck.player.feature.monetization.AdsProvider
+import com.streamdeck.player.core.player.MiniPlayer
+import com.streamdeck.player.core.player.PlayerController
+import com.streamdeck.player.feature.playerui.MiniPlayerBar
 import com.streamdeck.player.feature.playerui.PlayerArgs
 import com.streamdeck.player.feature.playerui.PlayerScreen
 import com.streamdeck.player.feature.playerui.PlayerViewModel
@@ -109,6 +114,9 @@ class RootViewModel @Inject constructor(
     bus: DeepLinkBus,
     /** No-op in this build (ads off by default, spec §4.10). */
     val ads: AdsProvider,
+    /** The player shrunk into the mini bar, and the shared player it shows. */
+    val mini: MiniPlayer,
+    val controller: PlayerController,
 ) : ViewModel() {
     /** Channel ids requested by reminders / notifications. */
     val deepLinks: Flow<Pair<Long, Boolean>> = bus.targets.mapNotNull { t -> channels.byKey(t.playlistId, t.uniqueKey)?.let { it.id to channels.isLocked(it) } }
@@ -131,6 +139,9 @@ class RootViewModel @Inject constructor(
         }
     }
 }
+
+/** Room the floating mini player leaves for the phone tab bar. */
+private val MINI_TABS_CLEARANCE = 84.dp
 
 object Routes {
     const val ONBOARDING = "onboarding"
@@ -225,13 +236,28 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             }
         } else {
             val showTabs = PHONE_TABS.any { it.route == current }
+            val miniInfo by root.mini.info.collectAsStateWithLifecycle()
+            val sharedPlayer by root.controller.playerFlow.collectAsStateWithLifecycle()
+            val onPlayer = current == Routes.PLAYER || current == Routes.VOD_PLAYER || current == Routes.CATCHUP_PLAYER
             Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize())
+            val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
             if (showTabs) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     // Banner only on browsing tabs — never on the player (spec §4.10).
                     root.ads.Banner(Modifier)
                     FloatingTabs(nav, current)
                 }
+            }
+            info?.let { i ->
+                // Floating mini player (YouTube style) above the tab bar; draggable to any corner.
+                MiniPlayerBar(
+                    info = i,
+                    player = sharedPlayer,
+                    onExpand = { nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true } },
+                    onClose = { root.mini.clear(); root.controller.stop() },
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                    insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
+                )
             }
         }
     }

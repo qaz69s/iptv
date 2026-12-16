@@ -82,7 +82,11 @@ fun Modifier.playerGestures(
     onZoom: ((Boolean) -> Unit)? = null,
     /** Feedback that stays up until cleared (2× long press, an ongoing drag); defaults to [onFeedback]. */
     onHeldFeedback: (GestureFeedback?) -> Unit = onFeedback,
-): Modifier = this.pointerInput(controller, onLiveSeek != null, expanded, landscape, onZoom != null) {
+    /** Portrait detail layout: dragging the video down shrinks the player into the mini player; gets where the finger lifted. */
+    onMinimize: ((Offset) -> Unit)? = null,
+    /** Downward drag offset (px, ≥ 0) while a minimise drag is under way; 0 when it springs back. */
+    onMinimizeDrag: (Float) -> Unit = {},
+): Modifier = this.pointerInput(controller, onLiveSeek != null, expanded, landscape, onZoom != null, onMinimize != null) {
     val audio = activity?.getSystemService(AudioManager::class.java)
     val swipeDistance = FULLSCREEN_SWIPE_DISTANCE.toPx()
     val flingVelocity = FULLSCREEN_FLING_VELOCITY.toPx()
@@ -262,6 +266,8 @@ fun Modifier.playerGestures(
                                 tracker.addPosition(change.uptimeMillis, change.position)
                                 // Portrait (detail or VOD) can only go up into landscape; landscape can only come down.
                                 onFullscreenDrag(if (landscape) total.y.coerceAtLeast(0f) else total.y.coerceAtMost(0f))
+                                // Portrait detail: down shrinks the player into the mini bar.
+                                if (!landscape && !expanded && onMinimize != null) onMinimizeDrag(total.y.coerceAtLeast(0f))
                             }
                             DragMode.NONE -> Unit
                         }
@@ -273,11 +279,15 @@ fun Modifier.playerGestures(
                         val dir = if (landscape) 1f else -1f
                         val commit = completed && fullscreenSwipeCommits(total.y * dir, tracker.calculateVelocity().y * dir, swipeDistance, flingVelocity)
                         onFullscreenDragEnd(commit)
+                        val minimize = !landscape && !expanded && onMinimize != null && completed &&
+                            fullscreenSwipeCommits(total.y, tracker.calculateVelocity().y, swipeDistance, flingVelocity)
                         when {
+                            minimize -> onMinimize?.invoke(start + total)
                             !commit -> Unit
                             landscape -> onExitFullscreen()
                             else -> onEnterFullscreen()
                         }
+                        if (!minimize && !landscape && !expanded) onMinimizeDrag(0f)
                     }
                     // The pill lingers briefly after the finger lifts, then fades out.
                     if (last != null) {
