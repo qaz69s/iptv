@@ -30,14 +30,14 @@ internal object FrameHandoff {
     /** Copies the visible picture, then runs [then] (always, also when nothing could be copied). */
     fun capture(then: () -> Unit) {
         val sv = current?.get()?.videoSurfaceView as? SurfaceView
-        if (sv == null || sv.width <= 0 || sv.height <= 0 || !sv.holder.surface.isValid) {
+        if (android.os.Build.VERSION.SDK_INT < 24 || sv == null || sv.width <= 0 || sv.height <= 0 || !sv.holder.surface.isValid) {
             still = null
             then()
             return
         }
         val bmp = runCatching { Bitmap.createBitmap(sv.width, sv.height, Bitmap.Config.ARGB_8888) }.getOrNull()
         if (bmp == null) { still = null; then(); return }
-        runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 24) runCatching {
             PixelCopy.request(sv, bmp, { result ->
                 still = if (result == PixelCopy.SUCCESS) bmp else null
                 stamp = SystemClock.uptimeMillis()
