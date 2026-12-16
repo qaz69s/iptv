@@ -18,7 +18,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +60,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,9 +72,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +92,7 @@ import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.player.TrackKind
 import com.streamdeck.player.core.player.TrackMenu
 import com.streamdeck.player.core.player.TrackOptions
+import kotlinx.coroutines.delay
 
 /** Pages of the phone settings sheet; sub-pages slide in over the main list. */
 enum class SheetPage(val parent: SheetPage?) {
@@ -117,6 +126,8 @@ fun PlayerSettingsSheet(
     onAddSubtitle: (uri: String, name: String) -> Unit,
     onSleep: (minutes: Int?) -> Unit,
     onDismiss: () -> Unit,
+    /** TV: move D-pad focus into the sheet (first row of each page). */
+    requestFocus: Boolean = false,
 ) {
     val p = SdTheme.palette
     val ctx = LocalContext.current
@@ -153,7 +164,7 @@ fun PlayerSettingsSheet(
         AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close),
+                    .pointerInput(Unit) { detectTapGestures { close() } },
             )
         }
         AnimatedVisibility(
@@ -173,7 +184,7 @@ fun PlayerSettingsSheet(
                     outer.heightIn(max = maxHeight * (if (landscape) 1f else 0.7f)).clip(shape).background(p.card, shape)
                         .border(1.dp, p.stroke, shape)
                         // Swallow taps so they do not reach the scrim.
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .pointerInput(Unit) { detectTapGestures { } }
                         .then(if (landscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
                         .padding(vertical = 8.dp),
                 ) {
@@ -191,6 +202,14 @@ fun PlayerSettingsSheet(
                         },
                         label = "sheetPage",
                     ) { current ->
+                        val first = remember { FocusRequester() }
+                        if (requestFocus) {
+                            LaunchedEffect(Unit) {
+                                delay(PAGE_FOCUS_DELAY_MS)
+                                runCatching { first.requestFocus() }
+                            }
+                        }
+                        CompositionLocalProvider(LocalFirstFocus provides first) {
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             when (current) {
                                 SheetPage.MAIN -> MainPage(menus, videoLabel, aspect, sleepLeftMs, go)
@@ -216,6 +235,7 @@ fun PlayerSettingsSheet(
                                 SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
                             }
                         }
+                        }
                     }
                 }
             }
@@ -237,7 +257,7 @@ private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspe
     val text = menus[TrackKind.TEXT]
     val subs = text?.options?.firstOrNull { it.selected }?.takeIf { !text.isDisabled }?.let { TrackOptions.label(it.format).ifBlank { null } }
         ?: stringResource(R.string.subtitles_off)
-    SheetRow(Icons.Default.Tune, stringResource(R.string.quality_short), quality, chevron = true) { go(SheetPage.QUALITY) }
+    SheetRow(Icons.Default.Tune, stringResource(R.string.quality_short), quality, chevron = true, first = true) { go(SheetPage.QUALITY) }
     SheetRow(Icons.Default.GraphicEq, stringResource(R.string.audio_track), audio, chevron = true) { go(SheetPage.AUDIO) }
     SheetRow(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), subs, chevron = true) { go(SheetPage.SUBTITLES) }
     val more = listOf(stringResource(aspect.labelRes()), sleepLeftMs?.let { formatDuration(it) }).filterNotNull().joinToString(" · ")
@@ -314,7 +334,7 @@ private fun PillRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) 
             Text(
                 label, color = if (on) p.onAccent else p.textPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) p.accent else p.cardHigh)
-                    .clickable { onPick(i) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    .sheetClickable { onPick(i) }.padding(horizontal = 12.dp, vertical = 7.dp),
             )
         }
     }
@@ -324,7 +344,7 @@ private fun PillRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) 
 private fun PageHeader(title: String, back: () -> Unit) {
     val p = SdTheme.palette
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = back).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().focusRequester(LocalFirstFocus.current).sheetClickable(back).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(com.streamdeck.player.core.designsystem.R.string.ds_back), tint = p.textPrimary, modifier = Modifier.size(22.dp))
@@ -334,10 +354,11 @@ private fun PageHeader(title: String, back: () -> Unit) {
 }
 
 @Composable
-private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron: Boolean, onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron: Boolean, first: Boolean = false, onClick: () -> Unit) {
     val p = SdTheme.palette
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(LocalFirstFocus.current) else Modifier)
+            .sheetClickable(onClick).padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -359,7 +380,7 @@ private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron:
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = SdTheme.palette
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().sheetClickable(onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(22.dp)) {
@@ -388,3 +409,18 @@ private fun sheetDisplayName(ctx: android.content.Context, uri: Uri): String =
     ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     } ?: uri.lastPathSegment ?: "subtitle.srt"
+
+/** Focus target for the first row of the page being shown (TV opens the sheet with D-pad focus on it). */
+private val LocalFirstFocus = staticCompositionLocalOf { FocusRequester() }
+private const val PAGE_FOCUS_DELAY_MS = 80L
+
+/** Clickable row that also shows D-pad focus (TV remotes, keyboards) with a tinted background. */
+@Composable
+private fun Modifier.sheetClickable(onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val tint = SdTheme.palette.accent.copy(alpha = 0.18f)
+    return this
+        .background(if (focused) tint else Color.Transparent)
+        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
+}

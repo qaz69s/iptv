@@ -414,7 +414,7 @@ class PlayerViewModel @Inject constructor(
         const val ARG_CHANNEL_ID = "channelId"
         private const val KEY_PLAYLIST_ID = "playingPlaylistId"
         private const val KEY_UNIQUE_KEY = "playingUniqueKey"
-        const val NUMBER_TIMEOUT_MS = 2_000L
+        const val NUMBER_TIMEOUT_MS = 1_500L
 
         /** Pseudo group id of the favourites tab in the channel list. */
         const val FAVORITES_GROUP = -1L

@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -71,6 +73,10 @@ private const val OVERLAY_TIMEOUT_MS = 4_000L
 private const val TV_OVERLAY_TIMEOUT_MS = 5_000L
 private const val SEEK_STEP_MS = 10_000L
 private const val TIMESHIFT_STEP_MS = 60_000L
+/** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
+private const val LIVE_BACK_STEP_MS = 25_000L
+private const val TV_HOLD_SPEED = 2f
+private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 /**
  * Full-screen player. Phone: YouTube-style gestures (see [playerGestures]) + overlay buttons. TV: remote keys (spec §4.3).
@@ -117,7 +123,13 @@ fun PlayerScreen(
 
     var overlayVisible by remember { mutableStateOf(true) }
     var overlayTick by remember { mutableIntStateOf(0) }
-    var panel by remember { mutableStateOf<Set<PanelSection>?>(null) }
+    // TV: channel drawer inside the overlay (◀ / red key) and the 节目单 drawer (▶ / green key).
+    var tvChannels by remember { mutableStateOf(false) }
+    var tvSchedule by remember { mutableStateOf(false) }
+    // TV: OK held = 2× while held (seekable only).
+    var okSpeedRestore by remember { mutableStateOf<Float?>(null) }
+    var okConsumedByHold by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
     // Stays up while a gesture holds it (2× long press, an ongoing drag); takes precedence over the auto-hiding one.
     var heldFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
@@ -129,10 +141,14 @@ fun PlayerScreen(
     val transition = remember { FullscreenTransition(transitionScope) }
     val focus = remember { FocusRequester() }
     val showOverlay: () -> Unit = { overlayVisible = true; overlayTick++ }
-    // Phones / tablets get the YouTube-style sheet; TV keeps the remote-friendly dialog.
+    // YouTube-style settings sheet (phone: bottom sheet; landscape and TV: a column on the right).
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val openPanel: (Set<PanelSection>) -> Unit = { sections ->
-        if (tv) panel = sections else sheet = if (sections == setOf(PanelSection.TEXT)) SheetPage.SUBTITLES else SheetPage.MAIN
+        sheet = when (sections) {
+            setOf(PanelSection.TEXT) -> SheetPage.SUBTITLES
+            setOf(PanelSection.ASPECT) -> SheetPage.ASPECT
+            else -> SheetPage.MAIN
+        }
     }
 
     KeepScreenOn(activity, state is PlaybackState.Playing)
@@ -152,15 +168,18 @@ fun PlayerScreen(
         vm.pip.playerScreenVisible.value = true
         onDispose { vm.pip.playerScreenVisible.value = false }
     }
-    LaunchedEffect(overlayVisible, overlayTick, panel, sheet) {
-        if (overlayVisible && panel == null && sheet == null) {
+    LaunchedEffect(overlayVisible, overlayTick, sheet) {
+        if (overlayVisible && sheet == null) {
             delay(if (tv) TV_OVERLAY_TIMEOUT_MS else OVERLAY_TIMEOUT_MS)
             overlayVisible = false
         }
     }
     LaunchedEffect(state) { if (state is PlaybackState.Ended) vm.onEnded() }
     LaunchedEffect(gestureFeedback) { gestureFeedback?.let { delay(it.lingerMs()); gestureFeedback = null } }
-    LaunchedEffect(panel, sheet, overlayVisible) { if (panel == null && sheet == null && !(tv && overlayVisible)) runCatching { focus.requestFocus() } }
+    LaunchedEffect(sheet, overlayVisible, tvSchedule) {
+        if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
+    }
+    LaunchedEffect(overlayVisible) { if (!overlayVisible) tvChannels = false }
     BackHandler {
         when {
             numberBuffer.isNotEmpty() -> vm.commitNumber()
@@ -169,18 +188,63 @@ fun PlayerScreen(
     }
     // Registered later → wins while enabled: BACK first closes the TV overlay / leaves forced full screen.
     BackHandler(enabled = tv && overlayVisible && numberBuffer.isEmpty()) { overlayVisible = false }
+    // Registered later → wins: BACK closes the TV drawers one layer at a time.
+    BackHandler(enabled = tv && overlayVisible && tvChannels) { tvChannels = false }
+    BackHandler(enabled = tvSchedule) { tvSchedule = false }
 
     LaunchedEffect(fullscreen, vodTitle) { if (!fullscreen || vodTitle != null) channelPanel = false }
     // The channel list always reopens on the playing channel's group.
     LaunchedEffect(overlayVisible, channelPanel) { if (!channelPanel && !(tv && overlayVisible)) vm.browse(null) }
 
     val keyHandler = rememberUpdatedState { e: KeyEvent ->
-        if (tv && overlayVisible) {
-            // Overlay open: let D-pad move focus between the channel list and the buttons; keys keep it alive.
-            if (e.type == KeyEventType.KeyDown) showOverlay()
-            handleOverlayKey(e, vm) { openPanel(PanelSection.entries.toSet()) }
-        } else {
-            handleKey(e, vm, ctx, player, showOverlay, toggleOverlay = { if (overlayVisible) overlayVisible = false else showOverlay() }) {
+        when {
+            // The 节目单 drawer owns ▲▼ / OK while open; BACK closes it (BackHandler).
+            tv && tvSchedule -> false
+            tv && overlayVisible -> {
+                // Overlay open: D-pad moves focus between the buttons (and the drawer); keys keep it alive.
+                if (e.type == KeyEventType.KeyDown) showOverlay()
+                when {
+                    e.type == KeyEventType.KeyDown && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) -> {
+                        val left = e.key == Key.DirectionLeft
+                        // At the edge of the control bar ◀ opens the channel drawer and ▶ the 节目单.
+                        if (!focusManager.moveFocus(if (left) FocusDirection.Left else FocusDirection.Right) && vodTitle == null) {
+                            if (left) tvChannels = true else { overlayVisible = false; tvSchedule = true }
+                        }
+                        true
+                    }
+                    e.type == KeyEventType.KeyDown && e.key == Key.ProgRed && vodTitle == null -> { tvChannels = true; true }
+                    e.type == KeyEventType.KeyDown && e.key == Key.ProgGreen && vodTitle == null -> { overlayVisible = false; tvSchedule = true; true }
+                    else -> handleOverlayKey(e, vm) { openPanel(PanelSection.entries.toSet()) }
+                }
+            }
+            tv && e.key in OK_KEYS && vm.numberInput.value.isEmpty() -> {
+                // OK: short press shows the control bar, long press plays at 2× while held (seekable streams).
+                when (e.type) {
+                    KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount > 0 && !okConsumedByHold) {
+                        okConsumedByHold = true
+                        val seekable = player?.let { it.isCurrentMediaItemSeekable && !it.isCurrentMediaItemLive } == true
+                        if (seekable) {
+                            okSpeedRestore = vm.controller.setSpeed(TV_HOLD_SPEED) ?: 1f
+                            heldFeedback = GestureFeedback.Speed
+                        }
+                    }
+                    KeyEventType.KeyUp -> {
+                        if (okConsumedByHold) {
+                            okSpeedRestore?.let { vm.controller.setSpeed(it) }
+                            okSpeedRestore = null
+                            heldFeedback = null
+                        } else {
+                            showOverlay()
+                        }
+                        okConsumedByHold = false
+                    }
+                    else -> Unit
+                }
+                true
+            }
+            tv && e.type == KeyEventType.KeyDown && e.key == Key.ProgRed && vodTitle == null -> { showOverlay(); tvChannels = true; true }
+            tv && e.type == KeyEventType.KeyDown && e.key == Key.ProgGreen && vodTitle == null -> { tvSchedule = true; true }
+            else -> handleKey(e, vm, ctx, player, showOverlay, toggleOverlay = { if (overlayVisible) overlayVisible = false else showOverlay() }) {
                 openPanel(PanelSection.entries.toSet())
             }
         }
@@ -284,6 +348,7 @@ fun PlayerScreen(
                                 onGoLive = vm::goLive,
                                 onOpenPanel = openPanel,
                                 onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
+                                showChannels = tvChannels,
                             )
                         } else {
                             PlayerOverlay(
@@ -312,6 +377,16 @@ fun PlayerScreen(
                     }
                     StatusLayer(state, onRetry = vm.controller::retry)
                     if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
+                    if (tv) {
+                        TvSchedulePanel(
+                            visible = tvSchedule,
+                            channelName = channel?.name,
+                            schedule = schedule,
+                            canCatchup = vm::canCatchup,
+                            playingCatchupStart = catchup?.start,
+                            onPlay = { prog -> vm.playProgram(prog); tvSchedule = false },
+                        )
+                    }
                     if (!tv) {
                         ChannelSidePanel(
                             visible = channelPanel,
@@ -331,7 +406,7 @@ fun PlayerScreen(
             PlayerSettingsSheet(
                 start = start,
                 player = player,
-                landscape = landscape,
+                landscape = landscape || tv,
                 aspect = aspectOverride ?: settings.aspect,
                 subtitleStyle = settings.subtitle,
                 sleepLeftMs = sleepLeft,
@@ -340,23 +415,9 @@ fun PlayerScreen(
                 onAddSubtitle = vm::addSubtitle,
                 onSleep = { minutes -> if (minutes == null) vm.sleep.cancel() else vm.sleep.start(minutes) },
                 onDismiss = { sheet = null },
+                requestFocus = tv,
             )
         }
-    }
-
-    panel?.let { sections ->
-        PlayerSettingsDialog(
-            player = player,
-            aspect = aspectOverride ?: settings.aspect,
-            subtitleStyle = settings.subtitle,
-            sleepLeftMs = sleepLeft,
-            onAspect = vm::setAspect,
-            onSubtitleStyle = vm::setSubtitleStyle,
-            onAddSubtitle = vm::addSubtitle,
-            onSleep = { minutes -> if (minutes == null) vm.sleep.cancel() else vm.sleep.start(minutes) },
-            onDismiss = { panel = null },
-            sections = sections,
-        )
     }
 }
 
@@ -397,8 +458,18 @@ private fun handleKey(
     when (e.key) {
         Key.DirectionUp, Key.ChannelDown -> { vm.previous(); showOverlay() }
         Key.DirectionDown, Key.ChannelUp -> { vm.next(); showOverlay() }
-        Key.DirectionLeft -> if (seekable) { vm.controller.seekBy(-SEEK_STEP_MS); showOverlay() } else adjustVolume(ctx, AudioManager.ADJUST_LOWER)
-        Key.DirectionRight -> if (seekable) { vm.controller.seekBy(SEEK_STEP_MS); showOverlay() } else adjustVolume(ctx, AudioManager.ADJUST_RAISE)
+        Key.DirectionLeft -> when {
+            seekable -> { vm.controller.seekBy(-SEEK_STEP_MS); showOverlay() }
+            // Live with an archive: step back into time-shift (a step inside the live edge would just reload live).
+            vm.supportsCatchup -> { vm.timeshift(if (vm.catchup.value == null) -LIVE_BACK_STEP_MS else -SEEK_STEP_MS); showOverlay() }
+            else -> adjustVolume(ctx, AudioManager.ADJUST_LOWER)
+        }
+        Key.DirectionRight -> when {
+            seekable -> { vm.controller.seekBy(SEEK_STEP_MS); showOverlay() }
+            vm.supportsCatchup && vm.catchup.value != null -> { vm.timeshift(SEEK_STEP_MS); showOverlay() }
+            vm.supportsCatchup -> showOverlay()
+            else -> adjustVolume(ctx, AudioManager.ADJUST_RAISE)
+        }
         Key.MediaRewind -> if (seekable) vm.controller.seekBy(-SEEK_STEP_MS) else { vm.timeshift(-TIMESHIFT_STEP_MS); showOverlay() }
         Key.MediaFastForward -> if (seekable) vm.controller.seekBy(SEEK_STEP_MS) else vm.timeshift(TIMESHIFT_STEP_MS)
         Key.MediaStop, Key.MediaNext -> if (vm.catchup.value != null) vm.goLive() else return false
