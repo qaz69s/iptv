@@ -1,7 +1,6 @@
 package com.streamdeck.player.feature.playerui
 
 import android.app.Activity
-import android.content.Context
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -39,15 +38,6 @@ private const val PINCH_ZOOM_IN = 1.15f
 private const val PINCH_ZOOM_OUT = 1f / PINCH_ZOOM_IN
 private val FULLSCREEN_SWIPE_DISTANCE = 56.dp
 
-class HintFormatter(private val ctx: Context) {
-    fun brightness(pct: Int) = ctx.getString(R.string.hint_brightness, pct)
-    fun volume(pct: Int) = ctx.getString(R.string.hint_volume, pct)
-    fun seek(deltaMs: Long) = ctx.getString(R.string.hint_seek, (if (deltaMs >= 0) "+" else "-") + formatDuration(abs(deltaMs)))
-    fun seekStack(deltaMs: Long) = ctx.getString(R.string.hint_seek_seconds, if (deltaMs >= 0) "+" else "-", abs(deltaMs) / 1000)
-    fun speed() = ctx.getString(R.string.hint_speed)
-    fun zoom(fill: Boolean) = ctx.getString(if (fill) R.string.hint_zoom_fill else R.string.hint_zoom_fit)
-}
-
 /**
  * Phone gestures (spec §4.3, YouTube / ReVanced style), all handled by one pointer loop so they never fight each other:
  * - single tap = toggle overlay (delayed by the double-tap timeout so a double tap does not flash the overlay);
@@ -66,8 +56,8 @@ fun Modifier.playerGestures(
     activity: Activity?,
     controller: PlayerController,
     onTap: () -> Unit,
-    onHint: (String?) -> Unit,
-    hintFormatter: HintFormatter,
+    /** Transient visual feedback (see [GestureFeedbackOverlay]); the screen clears it after [GestureFeedback.lingerMs]. */
+    onFeedback: (GestureFeedback?) -> Unit,
     /** Time-shift for live channels with catch-up; null when unsupported. */
     onLiveSeek: ((Long) -> Unit)? = null,
     /** True for the full-screen layout (landscape, VOD), false for the portrait detail layout. */
@@ -78,8 +68,8 @@ fun Modifier.playerGestures(
     onExitFullscreen: () -> Unit = {},
     /** Pinch: true = zoom to fill (crop), false = fit. Null disables pinch. */
     onZoom: ((Boolean) -> Unit)? = null,
-    /** Hint that stays up until cleared (the 2× long press); defaults to [onHint]. */
-    onHeldHint: (String?) -> Unit = onHint,
+    /** Feedback that stays up until cleared (2× long press, an ongoing drag); defaults to [onFeedback]. */
+    onHeldFeedback: (GestureFeedback?) -> Unit = onFeedback,
 ): Modifier = this.pointerInput(controller, onLiveSeek != null, expanded, landscape, onZoom != null) {
     val audio = activity?.getSystemService(AudioManager::class.java)
     val swipeDistance = FULLSCREEN_SWIPE_DISTANCE.toPx()
@@ -122,7 +112,7 @@ fun Modifier.playerGestures(
                 else -> return false
             }
             seqTotal += delta
-            onHint(hintFormatter.seekStack(seqTotal))
+            onFeedback(GestureFeedback.Seek(dir, seqTotal))
             return true
         }
 
@@ -147,7 +137,7 @@ fun Modifier.playerGestures(
                 seqSide = 0
                 if (secondTap) onTap()
                 val previous = controller.setSpeed(LONG_PRESS_SPEED)
-                onHeldHint(hintFormatter.speed())
+                onHeldFeedback(GestureFeedback.Speed)
                 try {
                     do {
                         val e = awaitPointerEvent()
@@ -155,7 +145,7 @@ fun Modifier.playerGestures(
                     } while (e.changes.any { it.pressed })
                 } finally {
                     controller.setSpeed(previous ?: 1f)
-                    onHeldHint(null)
+                    onHeldFeedback(null)
                 }
                 return@awaitEachGesture
             }
@@ -178,6 +168,7 @@ fun Modifier.playerGestures(
                             } else {
                                 seqSide = 0
                                 controller.togglePause()
+                                onFeedback(GestureFeedback.PlayPause(controller.playerFlow.value?.playWhenReady == true, upTime))
                             }
                         }
                         else -> {
@@ -202,7 +193,7 @@ fun Modifier.playerGestures(
                                 fired = true
                                 val fill = zoom > 1f
                                 onZoom(fill)
-                                onHint(hintFormatter.zoom(fill))
+                                onFeedback(GestureFeedback.Zoom(fill))
                             }
                             e.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
@@ -217,6 +208,10 @@ fun Modifier.playerGestures(
                     var mode: DragMode? = null
                     var total = Offset.Zero
                     var seekDelta = 0L
+                    var last: GestureFeedback? = null
+                    val startPlayer = controller.playerFlow.value?.takeIf { seekable() }
+                    val startPosition = startPlayer?.currentPosition
+                    val duration = startPlayer?.duration?.takeIf { it > 0 }
                     val completed = drag(down.id) { change ->
                         change.consume()
                         total = change.position - start
@@ -230,20 +225,24 @@ fun Modifier.playerGestures(
                         when (m) {
                             DragMode.SEEK -> {
                                 seekDelta = (total.x / size.width * FULL_SWIPE_SEEK_MS).toLong()
-                                onHint(hintFormatter.seek(seekDelta))
+                                val target = startPosition?.let { (it + seekDelta).coerceIn(0L, duration ?: Long.MAX_VALUE) }
+                                last = GestureFeedback.Scrub(seekDelta, target, duration)
+                                onHeldFeedback(last)
                             }
                             DragMode.BRIGHTNESS -> activity?.window?.let { w ->
                                 val v = (startBrightness - total.y / size.height).coerceIn(0.01f, 1f)
                                 val lp: WindowManager.LayoutParams = w.attributes
                                 lp.screenBrightness = v
                                 w.attributes = lp
-                                onHint(hintFormatter.brightness((v * 100).roundToInt()))
+                                last = GestureFeedback.Brightness((v * 100).roundToInt())
+                                onHeldFeedback(last)
                             }
                             DragMode.VOLUME -> audio?.let { a ->
                                 val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 val v = (startVolume - total.y / size.height * max).roundToInt().coerceIn(0, max)
                                 a.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                onHint(hintFormatter.volume(if (max == 0) 0 else v * 100 / max))
+                                last = GestureFeedback.Volume(if (max == 0) 0 else v * 100 / max)
+                                onHeldFeedback(last)
                             }
                             DragMode.FULLSCREEN, DragMode.NONE -> Unit
                         }
@@ -260,7 +259,11 @@ fun Modifier.playerGestures(
                             else -> Unit
                         }
                     }
-                    if (mode == DragMode.SEEK) onHint(null)
+                    // The pill lingers briefly after the finger lifts, then fades out.
+                    if (last != null) {
+                        onHeldFeedback(null)
+                        onFeedback(last)
+                    }
                 }
                 Phase.CANCEL -> {
                     seqSide = 0

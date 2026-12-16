@@ -163,7 +163,7 @@ private fun ZapList(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(c.number?.toString().orEmpty(), color = secondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(40.dp))
-                        ChannelLogo(c.logoUrl, c.name, 34.dp, corner = 7.dp)
+                        ChannelLogo(c.logoUrl, c.name, 34.dp)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(c.name, color = LocalContentColor.current, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -203,7 +203,7 @@ private fun InfoBar(
     val playing = rememberIsPlaying(player)
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            channel?.let { ChannelLogo(it.logoUrl, it.name, 56.dp, corner = 12.dp) }
+            channel?.let { ChannelLogo(it.logoUrl, it.name, 56.dp) }
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(
                     titleOverride ?: program?.title ?: channel?.name.orEmpty(), color = p.textPrimary, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,

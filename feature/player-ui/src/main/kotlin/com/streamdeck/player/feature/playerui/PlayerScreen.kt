@@ -113,9 +113,9 @@ fun PlayerScreen(
     var overlayVisible by remember { mutableStateOf(true) }
     var overlayTick by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<Set<PanelSection>?>(null) }
-    var gestureHint by remember { mutableStateOf<String?>(null) }
-    // Stays up while a gesture holds it (2× long press); takes precedence over the auto-hiding hint.
-    var heldHint by remember { mutableStateOf<String?>(null) }
+    var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
+    // Stays up while a gesture holds it (2× long press, an ongoing drag); takes precedence over the auto-hiding one.
+    var heldFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
     var forcedLandscape by rememberSaveable { mutableStateOf(false) }
     var channelPanel by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -140,7 +140,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(state) { if (state is PlaybackState.Ended) vm.onEnded() }
-    LaunchedEffect(gestureHint) { if (gestureHint != null) { delay(1_200); gestureHint = null } }
+    LaunchedEffect(gestureFeedback) { gestureFeedback?.let { delay(it.lingerMs()); gestureFeedback = null } }
     LaunchedEffect(panel, overlayVisible) { if (panel == null && !(tv && overlayVisible)) runCatching { focus.requestFocus() } }
     BackHandler {
         when {
@@ -185,15 +185,14 @@ fun PlayerScreen(
             activity = activity,
             controller = vm.controller,
             onTap = { if (overlayVisible) overlayVisible = false else showOverlay() },
-            onHint = { gestureHint = it },
-            hintFormatter = HintFormatter(ctx),
+            onFeedback = { gestureFeedback = it },
             onLiveSeek = if (vm.supportsCatchup) vm::timeshift else null,
             expanded = fullscreen,
             landscape = landscape,
             onEnterFullscreen = { if (!landscape) toggleFullscreen() },
             onExitFullscreen = { if (landscape) toggleFullscreen() },
             onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
-            onHeldHint = { heldHint = it },
+            onHeldFeedback = { heldFeedback = it },
         )
     }
 
@@ -202,7 +201,7 @@ fun PlayerScreen(
             vm = vm, player = player, state = state, channel = channel, program = program, catchup = catchup,
             favorite = favorite, schedule = schedule, groupItems = groupItems,
             aspect = aspectOverride ?: settings.aspect, subtitleStyle = settings.subtitle,
-            controlsVisible = overlayVisible, hint = numberBuffer.ifEmpty { heldHint ?: gestureHint },
+            controlsVisible = overlayVisible, hint = numberBuffer, feedback = heldFeedback ?: gestureFeedback,
             gestures = gestures, onBack = onBack, castButton = castButton,
             onOpenPanel = openPanel, onFullscreen = toggleFullscreen, onPip = onPip, source = source,
             modifier = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { keyHandler.value(it) },
@@ -265,7 +264,7 @@ fun PlayerScreen(
                     )
                 }
                 StatusLayer(state, onRetry = vm.controller::retry)
-                CenterHint(numberBuffer.ifEmpty { heldHint ?: gestureHint })
+                if (numberBuffer.isEmpty()) GestureFeedbackOverlay(heldFeedback ?: gestureFeedback) else CenterHint(numberBuffer)
                 if (!tv) {
                     ChannelSidePanel(
                         visible = channelPanel,

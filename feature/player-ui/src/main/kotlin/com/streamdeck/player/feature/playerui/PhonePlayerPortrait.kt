@@ -69,6 +69,7 @@ import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.OutlineTag
 import com.streamdeck.player.core.designsystem.ProgramTime
@@ -108,6 +109,7 @@ internal fun PhonePlayerPortrait(
     modifier: Modifier = Modifier,
     onPip: (() -> Unit)? = null,
     source: com.streamdeck.player.core.player.SourceInfo? = null,
+    feedback: GestureFeedback? = null,
 ) {
     val p = SdTheme.palette
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -134,7 +136,7 @@ internal fun PhonePlayerPortrait(
                     source = source, onSwitchSource = vm.controller::nextSource,
                 )
                 StatusLayer(state, onRetry = vm.controller::retry)
-                CenterHint(hint)
+                if (hint.isNullOrEmpty()) GestureFeedbackOverlay(feedback, compact = true) else CenterHint(hint)
             }
         }
         InfoRow(channel, player, favorite, vm::toggleFavorite)
@@ -230,7 +232,7 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
     val c = channel ?: return
     val quality = rememberVideoLabel(player)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        ChannelLogo(c.logoUrl, c.name, 40.dp, corner = 10.dp)
+        ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary,
@@ -399,7 +401,7 @@ private fun GroupChannelRow(item: ChannelListItem, current: Boolean, now: Long, 
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(c.number?.toString().orEmpty(), color = if (current) p.accent else p.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(36.dp))
-            ChannelLogo(c.logoUrl, c.name, 38.dp, corner = 9.dp)
+            ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(c.name, color = p.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

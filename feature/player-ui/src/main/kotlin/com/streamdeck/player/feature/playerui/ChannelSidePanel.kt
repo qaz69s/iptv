@@ -54,6 +54,7 @@ import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ChannelGroupEntity
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.OnVideo
 import com.streamdeck.player.core.designsystem.ProgramTime
@@ -190,7 +191,7 @@ private fun ChannelRows(current: ChannelEntity?, items: List<ChannelListItem>, o
                     c.number?.toString().orEmpty(), color = if (playing) Color.White else Color.White.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(34.dp),
                 )
-                ChannelLogo(c.logoUrl, c.name, 38.dp, corner = 8.dp)
+                ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

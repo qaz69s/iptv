@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.data.Program
 import com.streamdeck.player.core.database.GridChannel
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.KeyHint
@@ -98,7 +99,7 @@ private data class Selected(val row: GridChannel, val program: Program)
 /** Geometry differs between phone and TV; everything else is shared. */
 private data class GridMetrics(val dpPerMinute: Dp, val rowHeight: Dp, val channelCol: Dp, val gap: Dp)
 
-private val PhoneMetrics = GridMetrics(4.dp, 50.dp, 112.dp, 5.dp)
+private val PhoneMetrics = GridMetrics(4.dp, 50.dp, 124.dp, 5.dp)
 private val TvMetrics = GridMetrics(6.dp, 60.dp, 184.dp, 8.dp)
 
 /**
@@ -297,7 +298,7 @@ private fun Preview(sel: Selected?) {
                 .backdropGlow(p.cardHigh),
             contentAlignment = Alignment.Center,
         ) {
-            sel?.let { ChannelLogo(it.row.logoUrl, it.row.name, 64.dp) }
+            sel?.let { ChannelLogo(it.row.logoUrl, it.row.name, LogoSize.Hero) }
         }
         Column(Modifier.weight(1f).padding(start = 28.dp)) {
             if (sel == null) {
@@ -385,7 +386,7 @@ private fun GridRow(
             contentDescription = row.name,
         ) { focused ->
             Row(Modifier.fillMaxSize().padding(horizontal = if (tv) 10.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(row.logoUrl, row.name, if (tv) 36.dp else 30.dp, corner = 8.dp)
+                ChannelLogo(row.logoUrl, row.name, if (tv) 36.dp else LogoSize.Compact)
                 Column(Modifier.padding(start = 8.dp)) {
                     Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current)
                     row.number?.let { Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = if (focused) p.onFocusFill.copy(alpha = 0.6f) else p.textTertiary) }

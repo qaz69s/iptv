@@ -19,7 +19,7 @@
     <string name="hint_brightness">亮度 %1$d%%</string>
     <string name="hint_volume">音量 %1$d%%</string>
     <string name="hint_seek">跳转 %1$s</string>
-    <string name="hint_seek_seconds">%1$s%2$d 秒</string>
+    <string name="gesture_seek_seconds">%1$d 秒</string>
     <string name="hint_speed">2 倍速播放中</string>
     <string name="hint_zoom_fill">放大填充</string>
     <string name="hint_zoom_fit">适应屏幕</string>
