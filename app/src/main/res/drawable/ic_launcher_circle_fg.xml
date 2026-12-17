@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Fixed round icon: a dark disc inside the launcher's visible area (r=35 of the 72dp safe zone), on a transparent
+         background, so the icon stays a circle whatever mask shape the launcher uses. -->
+    <path android:fillColor="#FF0A0E14" android:pathData="M54,19a35,35 0,1 1,0 70a35,35 0,1 1,0 -70z" />
+    <path android:fillColor="#FF2EE6C5" android:fillType="evenOdd" android:pathData="M41,36h26a7,7 0,0 1,7 7v18a7,7 0,0 1,-7 7h-26a7,7 0,0 1,-7 -7v-18a7,7 0,0 1,7 -7z M49.5,43.5v15l13,-7.5z" />
+    <path android:fillColor="#FF2EE6C5" android:pathData="M46,72h16a2,2 0,0 1,0 4h-16a2,2 0,0 1,0 -4z" />
+</vector>
