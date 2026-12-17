@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Update
@@ -182,6 +183,8 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                         trailing = { SdSwitch(s.autoResume) }) { vm.update { it.copy(autoResume = !s.autoResume) } }
                     SettingsRow(stringResource(R.string.autoplay_next), icon = Icons.Default.SkipNext, tint = p.hueBlue,
                         trailing = { SdSwitch(s.autoplayNext) }) { vm.update { it.copy(autoplayNext = !s.autoplayNext) } }
+                    SettingsRow(stringResource(R.string.invert_zap_keys), icon = Icons.Default.SwapVert, tint = p.hueBlue, hint = stringResource(R.string.invert_zap_keys_hint),
+                        trailing = { SdSwitch(s.invertZapKeys) }) { vm.update { it.copy(invertZapKeys = !s.invertZapKeys) } }
                     SettingsRow(stringResource(R.string.allow_metered), icon = Icons.Default.DataUsage, tint = p.hueAmber, hint = stringResource(R.string.allow_metered_hint), divider = false,
                         trailing = { SdSwitch(s.allowMetered) }) { vm.update { it.copy(allowMetered = !s.allowMetered) } }
                 }

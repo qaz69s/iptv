@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.streamdeck.player.feature.epg
 
@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -185,7 +186,8 @@ fun EpgGridScreen(
             else -> {
                 TimeHeader(windowStart, windowEnd, scroll, m, if (tv) 0.dp else 12.dp)
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
+                    // Coming back into the grid lands on the row that had focus, not the nearest one.
+                    Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                     contentPadding = PaddingValues(start = if (tv) 0.dp else 12.dp, end = if (tv) 0.dp else 12.dp, bottom = if (tv) 8.dp else bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(m.gap),
                 ) {

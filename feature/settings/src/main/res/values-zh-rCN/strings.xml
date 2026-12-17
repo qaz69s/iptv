@@ -116,4 +116,6 @@
     <string name="epg_no_guide">没有启用的列表设置了节目单（EPG）地址。</string>
     <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
+    <string name="invert_zap_keys">反转换台方向</string>
+    <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
 </resources>

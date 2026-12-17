@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.streamdeck.player.feature.channels
 
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +61,7 @@ import com.streamdeck.player.core.designsystem.backdropGlow
 import com.streamdeck.player.core.designsystem.formatClock
 import com.streamdeck.player.core.designsystem.rememberNow
 import com.streamdeck.player.core.designsystem.R as DR
+import kotlinx.coroutines.delay
 
 /**
  * TV home (design 4). The hero follows the focused card; rows are favourites, recently watched and the first
@@ -75,15 +79,30 @@ fun TvHomeScreen(
     val total by vm.total.collectAsStateWithLifecycle()
     val rows by vm.rows.collectAsStateWithLifecycle()
     var heroId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The card focus is on; the hero follows it only once focus settles, so a fast run along a row doesn't flash.
+    var focusedId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(focusedId) {
+        val id = focusedId ?: return@LaunchedEffect
+        if (heroId != null) delay(HERO_SETTLE_MS)
+        heroId = id
+    }
+    // Card that had focus when the player opened ("row_channel"), focused again on the way back.
+    var lastFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val restoreFocus = remember { FocusRequester() }
     val p = SdTheme.palette
     val all = rows.orEmpty().flatMap { it.items }
     val hero = all.firstOrNull { it.channel.id == heroId } ?: all.firstOrNull()
     val watchFocus = remember { FocusRequester() }
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hero != null) {
-        if (hero != null && !initialFocusDone) {
+        if (hero == null) return@LaunchedEffect
+        if (!initialFocusDone) {
             initialFocusDone = true
             runCatching { watchFocus.requestFocus() }
+        } else if (lastFocusKey != null) {
+            // Back from the player: land on the card that was opened, not on the hero button.
+            delay(RESTORE_FOCUS_DELAY_MS)
+            runCatching { restoreFocus.requestFocus() }.onFailure { runCatching { watchFocus.requestFocus() } }
         }
     }
 
@@ -93,7 +112,7 @@ fun TvHomeScreen(
             playlists?.isEmpty() == true -> EmptyState(stringResource(R.string.no_playlists), actionLabel = stringResource(R.string.add_playlist), onAction = onAddPlaylist)
             all.isEmpty() -> EmptyState(stringResource(R.string.no_channels))
             else -> Column(Modifier.fillMaxSize()) {
-                hero?.let { Hero(it, watchFocus, onPlay, vm::toggleFavorite, onOpenGuide) }
+                hero?.let { Hero(it, watchFocus, { h -> lastFocusKey = null; onPlay(h) }, vm::toggleFavorite, onOpenGuide) }
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(start = 56.dp, end = 32.dp, bottom = 32.dp, top = 12.dp),
@@ -105,9 +124,19 @@ fun TvHomeScreen(
                                 Text(row.title ?: stringResource(row.titleRes ?: R.string.all_channels), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                                 row.count?.let { Text(it.toString(), color = p.textTertiary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)) }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
+                            LazyRow(
+                                // ▲▼ between rows return to the card last focused in that row.
+                                Modifier.focusRestorer(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+                            ) {
                                 items(row.items, key = { "${row.key}_${it.channel.id}" }) { item ->
-                                    TvChannelCard(item, onPlay, onFocused = { heroId = it.channel.id })
+                                    val key = "${row.key}_${item.channel.id}"
+                                    TvChannelCard(
+                                        item,
+                                        onClick = { lastFocusKey = key; onPlay(it) },
+                                        onFocused = { focusedId = it.channel.id; lastFocusKey = key },
+                                        modifier = if (key == lastFocusKey) Modifier.focusRequester(restoreFocus) else Modifier,
+                                    )
                                 }
                             }
                         }
@@ -115,7 +144,7 @@ fun TvHomeScreen(
                 }
             }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             active?.let { Text(stringResource(R.string.tv_playlist_info, it.name, total), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 14.dp)) }
             ClockText(MaterialTheme.typography.titleLarge)
         }
@@ -173,3 +202,7 @@ private fun HeroButton(icon: ImageVector, label: String, modifier: Modifier = Mo
         }
     }
 }
+
+/** Focus has to rest this long on a card before the hero switches to it. */
+private const val HERO_SETTLE_MS = 280L
+private const val RESTORE_FOCUS_DELAY_MS = 60L

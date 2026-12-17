@@ -82,6 +82,8 @@ private const val TIMESHIFT_STEP_MS = 60_000L
 /** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
 private const val LIVE_BACK_STEP_MS = 25_000L
 private const val TV_HOLD_SPEED = 2f
+/** Held ▲▼ in the zap list: one page jump per this many key repeats. */
+private const val PAGE_REPEAT_EVERY = 3
 /** Fraction of the page height a drag needs to reach the smallest preview size. */
 private const val MINIMIZE_FULL_DRAG = 0.6f
 private const val MINIMIZE_MAX_SHRINK = 0.55f
@@ -103,6 +105,11 @@ internal class VideoGeometry {
 /** Remote colour keys (no named constant in Compose's Key). */
 private val KEY_RED = Key(android.view.KeyEvent.KEYCODE_PROG_RED)
 private val KEY_GREEN = Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)
+private val KEY_YELLOW = Key(android.view.KeyEvent.KEYCODE_PROG_YELLOW)
+private val KEY_BLUE = Key(android.view.KeyEvent.KEYCODE_PROG_BLUE)
+private val KEY_LAST_CHANNEL = Key(android.view.KeyEvent.KEYCODE_LAST_CHANNEL)
+/** Second BACK within this window leaves the TV player. */
+private const val EXIT_CONFIRM_MS = 2_000L
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 /**
@@ -125,6 +132,8 @@ fun PlayerScreen(
     val aspectOverride by vm.aspect.collectAsStateWithLifecycle()
     val inPip by vm.pip.inPip.collectAsStateWithLifecycle()
     val numberBuffer by vm.numberInput.collectAsStateWithLifecycle()
+    val numberMatch by vm.numberMatch.collectAsStateWithLifecycle()
+    val zapPreview by vm.zapPreview.collectAsStateWithLifecycle()
     val sleepLeft by vm.sleep.remainingMs.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
     val program by vm.program.collectAsStateWithLifecycle()
@@ -157,6 +166,10 @@ fun PlayerScreen(
     // TV: OK held = 2× while held (seekable only).
     var okSpeedRestore by remember { mutableStateOf<Float?>(null) }
     var okConsumedByHold by remember { mutableStateOf(false) }
+    // TV: first BACK on the bare player arms the exit, a second one within EXIT_CONFIRM_MS leaves.
+    var exitArmed by remember { mutableStateOf(false) }
+    // TV zap list: ▲▼ held pages through the list (sign = direction, value changes on every page).
+    var zapPage by remember { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     // Gesture feedback lives in its own holder: drags report many times a second and only the overlay redraws.
     val feedbackScope = rememberCoroutineScope()
@@ -207,6 +220,22 @@ fun PlayerScreen(
         if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(overlayVisible) { if (!overlayVisible) tvChannels = false }
+    LaunchedEffect(exitArmed) {
+        if (exitArmed) {
+            delay(EXIT_CONFIRM_MS)
+            exitArmed = false
+        }
+    }
+    // A zap run just committed: show the info bar of the channel it landed on.
+    var wasZapping by remember { mutableStateOf(false) }
+    LaunchedEffect(zapPreview != null) {
+        if (zapPreview != null) {
+            wasZapping = true
+        } else if (wasZapping) {
+            wasZapping = false
+            if (tv) showOverlay()
+        }
+    }
     // Drag down: the in-app small window (styled like the system PiP window) takes over at the shrunk video's
     // position and glides to its corner; going to the home screen turns it (or the full player) into system PiP.
     // BACK / the back arrow leave the player and stop playback.
@@ -227,6 +256,8 @@ fun PlayerScreen(
     BackHandler {
         when {
             numberBuffer.isNotEmpty() -> vm.commitNumber()
+            // TV: a stray BACK on the remote should not drop the channel; ask for a second press.
+            tv && !exitArmed -> exitArmed = true
             else -> leave()
         }
     }
@@ -248,6 +279,23 @@ fun PlayerScreen(
                 // Overlay open: D-pad moves focus between the buttons (and the drawer); keys keep it alive.
                 if (e.type == KeyEventType.KeyDown) showOverlay()
                 when {
+                    // Channel drawer open: ◀▶ switch the group, ▲▼ held page through the list.
+                    tvChannels && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) -> {
+                        val tabs = listOf(PlayerViewModel.FAVORITES_GROUP) + groups.map { it.id }
+                        val current = browseGroup ?: channel?.groupId ?: PlayerViewModel.FAVORITES_GROUP
+                        val i = tabs.indexOf(current).coerceAtLeast(0)
+                        val next = (i + if (e.key == Key.DirectionRight) 1 else -1).coerceIn(0, tabs.lastIndex)
+                        if (next != i) vm.browse(tabs[next])
+                        true
+                    }
+                    tvChannels && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0 &&
+                        (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> {
+                        // Every third repeat jumps a page, so a held key runs through a long list quickly.
+                        if (e.nativeKeyEvent.repeatCount % PAGE_REPEAT_EVERY == 0) {
+                            zapPage = if (e.key == Key.DirectionDown) (if (zapPage > 0) zapPage + 1 else 1) else (if (zapPage < 0) zapPage - 1 else -1)
+                        }
+                        true
+                    }
                     e.type == KeyEventType.KeyDown && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) -> {
                         val left = e.key == Key.DirectionLeft
                         // At the edge of the control bar ◀ opens the channel drawer and ▶ the 节目单.
@@ -258,7 +306,10 @@ fun PlayerScreen(
                     }
                     e.type == KeyEventType.KeyDown && e.key == KEY_RED && vodTitle == null -> { tvChannels = true; true }
                     e.type == KeyEventType.KeyDown && e.key == KEY_GREEN && vodTitle == null -> { overlayVisible = false; tvSchedule = true; true }
-                    else -> handleOverlayKey(e, vm) { openPanel(PanelSection.entries.toSet()) }
+                    e.type == KeyEventType.KeyDown && e.key == KEY_YELLOW && vodTitle == null -> { vm.toggleFavorite(); true }
+                    e.type == KeyEventType.KeyDown && e.key == KEY_BLUE -> { openPanel(setOf(PanelSection.ASPECT)); true }
+                    e.type == KeyEventType.KeyDown && e.key == KEY_LAST_CHANNEL && vodTitle == null -> { vm.recall(); true }
+                    else -> handleOverlayKey(e, vm, settings.invertZapKeys) { openPanel(PanelSection.entries.toSet()) }
                 }
             }
             tv && e.key in OK_KEYS && vm.numberInput.value.isEmpty() -> {
@@ -270,6 +321,9 @@ fun PlayerScreen(
                         if (seekable) {
                             okSpeedRestore = vm.controller.setSpeed(TV_HOLD_SPEED) ?: 1f
                             feedback.hold(GestureFeedback.Speed)
+                        } else if (vodTitle == null) {
+                            // Live: OK held jumps back to the channel watched before (the remote's “last channel”).
+                            vm.recall()
                         }
                     }
                     KeyEventType.KeyUp -> {
@@ -288,7 +342,17 @@ fun PlayerScreen(
             }
             tv && e.type == KeyEventType.KeyDown && e.key == KEY_RED && vodTitle == null -> { showOverlay(); tvChannels = true; true }
             tv && e.type == KeyEventType.KeyDown && e.key == KEY_GREEN && vodTitle == null -> { tvSchedule = true; true }
-            else -> handleKey(e, vm, ctx, player, showOverlay, toggleOverlay = { if (overlayVisible) overlayVisible = false else showOverlay() }) {
+            tv && e.type == KeyEventType.KeyDown && e.key == KEY_YELLOW && vodTitle == null -> { vm.toggleFavorite(); showOverlay(); true }
+            tv && e.type == KeyEventType.KeyDown && e.key == KEY_BLUE -> { openPanel(setOf(PanelSection.ASPECT)); true }
+            e.type == KeyEventType.KeyDown && e.key == KEY_LAST_CHANNEL && vodTitle == null -> { vm.recall(); true }
+            else -> handleKey(
+                e, vm, ctx, player, showOverlay,
+                toggleOverlay = { if (overlayVisible) overlayVisible = false else showOverlay() },
+                invertZap = settings.invertZapKeys,
+                // TV, live without an archive: ◀ opens the channel drawer and ▶ the 节目单 (the remote has volume keys).
+                onChannels = if (tv && vodTitle == null) ({ showOverlay(); tvChannels = true }) else null,
+                onSchedule = if (tv && vodTitle == null) ({ overlayVisible = false; tvSchedule = true }) else null,
+            ) {
                 openPanel(PanelSection.entries.toSet())
             }
         }
@@ -404,6 +468,7 @@ fun PlayerScreen(
                                 onOpenPanel = openPanel,
                                 onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
                                 showChannels = tvChannels,
+                                pageJump = zapPage,
                             )
                         } else {
                             PlayerOverlay(
@@ -436,7 +501,9 @@ fun PlayerScreen(
                     ConnectingPoster(channel, visible = connecting)
                     StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
                     if (numberBuffer.isEmpty()) GestureFeedbackOverlay(feedback)
-                    CenterHint(numberBuffer)
+                    NumberHint(numberBuffer, numberMatch)
+                    ZapBanner(zapPreview)
+                    if (tv) ExitHint(exitArmed && !overlayVisible)
                     if (tv) {
                         TvSchedulePanel(
                             visible = tvSchedule,
@@ -482,14 +549,14 @@ fun PlayerScreen(
 }
 
 /** Keys while the TV overlay is open: digits, menu and media keys; everything else navigates focus. */
-private fun handleOverlayKey(e: KeyEvent, vm: PlayerViewModel, openPanel: () -> Unit): Boolean {
+private fun handleOverlayKey(e: KeyEvent, vm: PlayerViewModel, invertZap: Boolean, openPanel: () -> Unit): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     DIGIT_KEYS[e.key]?.let { vm.digit(it); return true }
     when (e.key) {
         Key.Menu, Key.Settings -> openPanel()
         Key.MediaPlayPause -> vm.controller.togglePause()
-        Key.ChannelUp -> vm.next()
-        Key.ChannelDown -> vm.previous()
+        Key.ChannelUp -> vm.zap(forward = !invertZap)
+        Key.ChannelDown -> vm.zap(forward = invertZap)
         else -> return false
     }
     return true
@@ -510,23 +577,29 @@ private fun handleKey(
     player: Player?,
     showOverlay: () -> Unit,
     toggleOverlay: () -> Unit,
+    invertZap: Boolean,
+    onChannels: (() -> Unit)?,
+    onSchedule: (() -> Unit)?,
     openPanel: () -> Unit,
 ): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     val seekable = player != null && player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive
     DIGIT_KEYS[e.key]?.let { vm.digit(it); return true }
     when (e.key) {
-        Key.DirectionUp, Key.ChannelDown -> { vm.previous(); showOverlay() }
-        Key.DirectionDown, Key.ChannelUp -> { vm.next(); showOverlay() }
+        // ▲ / CH- = previous channel unless the user inverted it; the stream switches once the presses stop.
+        Key.DirectionUp, Key.ChannelDown -> vm.zap(forward = invertZap)
+        Key.DirectionDown, Key.ChannelUp -> vm.zap(forward = !invertZap)
         Key.DirectionLeft -> when {
             seekable -> { vm.controller.seekBy(-SEEK_STEP_MS); showOverlay() }
             // Live with an archive: step back into time-shift (a step inside the live edge would just reload live).
             vm.supportsCatchup -> { vm.timeshift(if (vm.catchup.value == null) -LIVE_BACK_STEP_MS else -SEEK_STEP_MS); showOverlay() }
+            onChannels != null -> onChannels()
             else -> adjustVolume(ctx, AudioManager.ADJUST_LOWER)
         }
         Key.DirectionRight -> when {
             seekable -> { vm.controller.seekBy(SEEK_STEP_MS); showOverlay() }
             vm.supportsCatchup && vm.catchup.value != null -> { vm.timeshift(SEEK_STEP_MS); showOverlay() }
+            onSchedule != null -> onSchedule()
             vm.supportsCatchup -> showOverlay()
             else -> adjustVolume(ctx, AudioManager.ADJUST_RAISE)
         }
