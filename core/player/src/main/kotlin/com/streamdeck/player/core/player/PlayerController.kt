@@ -107,7 +107,21 @@ class PlayerController @Inject constructor(
     private var multicastLock: WifiManager.MulticastLock? = null
     private val cleartextClient: OkHttpClient by lazy { okHttp.allowingCleartext() }
 
+    /** Audio / subtitle choice per channel (keyed by the channel's stream URL), restored when it plays again. */
+    private val trackPrefs by lazy { context.getSharedPreferences("track_choices", Context.MODE_PRIVATE) }
+
+    /** Kinds whose saved choice still waits for the current stream's tracks to load. */
+    private val pendingRestore = mutableSetOf<TrackKind>()
+
+    private fun trackKey(kind: TrackKind): String? = request?.url?.let { "${kind.name}:$it" }
+
     init {
+        TrackOptions.onUserChoice = { kind, value ->
+            if (kind != TrackKind.VIDEO) {
+                pendingRestore.remove(kind)
+                trackKey(kind)?.let { trackPrefs.edit().putString(it, value).apply() }
+            }
+        }
         scope.launch {
             settings.settings.map { Triple(PlayerConfig(it.decoder, it.buffer), it.reconnectMax, it.allowMetered) }
                 .distinctUntilChanged()
@@ -183,7 +197,32 @@ class PlayerController @Inject constructor(
             publish()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = restoreTracks()
         override fun onPlayerError(error: PlaybackException) = handleError(error)
+    }
+
+    /** Re-applies the channel's remembered audio / subtitle choice once its tracks are known. */
+    private fun restoreTracks() {
+        val p = _player.value ?: return
+        if (pendingRestore.isEmpty()) return
+        for (kind in pendingRestore.toList()) {
+            val saved = trackKey(kind)?.let { trackPrefs.getString(it, null) }
+            if (saved == null) { pendingRestore.remove(kind); continue }
+            if (TrackOptions.restore(p, kind, saved)) pendingRestore.remove(kind)
+        }
+    }
+
+    /** A new stream starts from the defaults (another channel's override or "subtitles off" must not leak in). */
+    private fun resetTracks(p: ExoPlayer) {
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(TrackKind.AUDIO.type)
+            .clearOverridesOfType(TrackKind.TEXT.type)
+            .setTrackTypeDisabled(TrackKind.AUDIO.type, false)
+            .setTrackTypeDisabled(TrackKind.TEXT.type, false)
+            .build()
+        pendingRestore.clear()
+        pendingRestore += TrackKind.AUDIO
+        pendingRestore += TrackKind.TEXT
     }
 
     private fun publish() {
@@ -249,6 +288,7 @@ class PlayerController @Inject constructor(
         _source.value = if (sources.size > 1) SourceInfo(sourceIndex, sources.size) else null
         updateMulticastLock(url)
         val p = obtainPlayer()
+        resetTracks(p)
         p.setMediaItem(req.toMediaItem(url), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
