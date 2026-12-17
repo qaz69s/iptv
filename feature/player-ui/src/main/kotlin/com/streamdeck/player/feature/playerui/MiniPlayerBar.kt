@@ -74,8 +74,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.foundation.layout.Arrangement
@@ -425,15 +425,15 @@ fun MiniPlayerBar(
                 exit = fadeOut(SdMotion.exit()),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Box(Modifier.fillMaxSize().clip(shape).background(Color.Black.copy(alpha = 0.45f))) {
-                    PipIcon(Icons.Default.Settings, stringResource(R.string.player_settings), Modifier.align(Alignment.TopStart)) {
+                Box(Modifier.fillMaxSize().clip(shape).background(Color.Black.copy(alpha = 0.3f)).padding(4.dp)) {
+                    PipIcon(Icons.Outlined.Settings, stringResource(R.string.player_settings), Modifier.align(Alignment.TopStart)) {
                         controls = false
                         onSettings()
                     }
                     PipIcon(Icons.Default.Close, stringResource(R.string.mini_close), Modifier.align(Alignment.TopEnd)) { closeCb() }
-                    PipIcon(Icons.Default.OpenInFull, stringResource(R.string.mini_expand), Modifier.align(Alignment.Center), big = true) { grow() }
+                    PipIcon(Icons.Default.Fullscreen, stringResource(R.string.mini_expand), Modifier.align(Alignment.Center), big = true) { grow() }
                     Row(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 2.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -500,7 +500,7 @@ private fun PipIcon(
         modifier.size(if (big) 48.dp else 36.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (big) 28.dp else 20.dp))
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (big) 32.dp else 24.dp))
     }
 }
 
