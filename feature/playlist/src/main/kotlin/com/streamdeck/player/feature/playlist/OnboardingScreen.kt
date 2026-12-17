@@ -69,6 +69,7 @@ import com.streamdeck.player.core.designsystem.SdButtonStyle
 import com.streamdeck.player.core.designsystem.SdCard
 import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.designsystem.backdropGlow
+import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.designsystem.rememberIsTv
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -187,7 +188,7 @@ private fun TvOnboarding(step: Int, setStep: (Int) -> Unit, finish: (PlaylistTyp
 @Composable
 private fun BrandLogo(size: androidx.compose.ui.unit.Dp) {
     val p = SdTheme.palette
-    Box(Modifier.size(size).background(p.accent, RoundedCornerShape(size / 4)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(p.accent, iconPlateShape(size)), contentAlignment = Alignment.Center) {
         Text(stringResource(R.string.brand_initial), color = p.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = (size.value * 0.48f).sp)
     }
 }

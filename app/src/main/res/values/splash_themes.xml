@@ -2,8 +2,8 @@
 <resources>
     <style name="Theme.StreamDeck.Starting.S0" parent="Theme.SplashScreen.IconBackground">
         <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenIconBackgroundColor">@color/splash_accent_0</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph</item>
+        <item name="windowSplashScreenIconBackgroundColor">#FF2EE6C5</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_ondark</item>
         <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
     </style>
     <style name="Theme.StreamDeck.Starting.S1" parent="Theme.SplashScreen.IconBackground">
@@ -32,8 +32,8 @@
     </style>
     <style name="Theme.StreamDeck.Starting.L0" parent="Theme.SplashScreen.IconBackground">
         <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenIconBackgroundColor">#FF1C8E7A</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_onlight</item>
+        <item name="windowSplashScreenIconBackgroundColor">#FF2EE6C5</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_ondark</item>
         <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
     </style>
     <style name="Theme.StreamDeck.Starting.L1" parent="Theme.SplashScreen.IconBackground">

@@ -1,8 +1,11 @@
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,22 +97,32 @@ fun BoxScope.TvPlayerOverlay(
     onGoLive: () -> Unit,
     onOpenPanel: (Set<PanelSection>) -> Unit,
     onToggleFavorite: (() -> Unit)?,
+    /** The channel drawer (zapping list) is shown only on ◀ / the red key; OK alone shows just the control bar. */
+    showChannels: Boolean = true,
 ) {
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+    AnimatedVisibility(visible, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)), exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)), modifier = Modifier.fillMaxSize()) {
         OnVideo {
             val p = SdTheme.palette
             val primaryFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { primaryFocus.requestFocus() } }
+            val channelFocus = remember { FocusRequester() }
+            LaunchedEffect(showChannels) {
+                // Let the drawer compose and scroll to the playing channel before moving focus into it.
+                if (showChannels) delay(DRAWER_FOCUS_DELAY_MS)
+                runCatching { (if (showChannels) channelFocus else primaryFocus).requestFocus() }
+                    .onFailure { runCatching { primaryFocus.requestFocus() } }
+            }
             Box(
                 Modifier.fillMaxSize()
                     .background(Brush.horizontalGradient(0f to p.scrim, 0.45f to Color.Transparent))
                     .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to p.scrim)),
             ) {
                 if (titleOverride == null && channel != null) {
-                    ZapList(
-                        channel, groupItems, groups, browseGroup, onSelectGroup, onPlayChannel,
-                        Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 28.dp),
-                    )
+                    AnimatedVisibility(
+                        showChannels, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)) + slideInHorizontally(SdMotion.enter(SdMotion.MEDIUM_MS)) { -it / 4 }, exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)) + slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { -it / 4 },
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 28.dp),
+                    ) {
+                        ZapList(channel, groupItems, groups, browseGroup, onSelectGroup, onPlayChannel, channelFocus, Modifier)
+                    }
                 }
                 InfoBar(
                     channel, titleOverride, program, player, isFavorite, catchup, sleepLeftMs, canStartOver, primaryFocus,
@@ -130,6 +143,7 @@ private fun ZapList(
     browseGroup: Long?,
     onSelectGroup: (Long) -> Unit,
     onPlay: (Long) -> Unit,
+    playingFocus: FocusRequester,
     modifier: Modifier,
 ) {
     val p = SdTheme.palette
@@ -150,7 +164,8 @@ private fun ZapList(
                 val c = item.channel
                 val playing = c.id == current?.id
                 FocusSurface(
-                    onClick = { onPlay(c.id) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                    onClick = { onPlay(c.id) }, modifier = Modifier.fillMaxWidth().then(if (playing) Modifier.focusRequester(playingFocus) else Modifier),
+                    shape = RoundedCornerShape(10.dp),
                     container = if (playing) p.accent.copy(alpha = 0.22f) else Color.Transparent, focusFill = true,
                     contentDescription = listOfNotNull(c.number?.toString(), c.name, item.nowTitle).joinToString(", "),
                 ) { focused ->
@@ -163,7 +178,7 @@ private fun ZapList(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(c.number?.toString().orEmpty(), color = secondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(40.dp))
-                        ChannelLogo(c.logoUrl, c.name, 34.dp, corner = 7.dp)
+                        ChannelLogo(c.logoUrl, c.name, 34.dp)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(c.name, color = LocalContentColor.current, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -203,7 +218,7 @@ private fun InfoBar(
     val playing = rememberIsPlaying(player)
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            channel?.let { ChannelLogo(it.logoUrl, it.name, 56.dp, corner = 12.dp) }
+            channel?.let { ChannelLogo(it.logoUrl, it.name, 56.dp) }
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(
                     titleOverride ?: program?.title ?: channel?.name.orEmpty(), color = p.textPrimary, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
@@ -286,3 +301,5 @@ private fun TvAction(icon: ImageVector, label: String, modifier: Modifier = Modi
         }
     }
 }
+
+private const val DRAWER_FOCUS_DELAY_MS = 120L

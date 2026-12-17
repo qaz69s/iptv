@@ -16,6 +16,42 @@ data class TrackMenu(val kind: TrackKind, val options: List<TrackOption>, val is
 
 /** Quality / audio / subtitle selection on top of Media3 track overrides (spec §4.3 轨道选择). */
 object TrackOptions {
+    /** Told about every audio / subtitle choice the user makes, so it can be remembered for the channel. */
+    @Volatile
+    var onUserChoice: ((TrackKind, String) -> Unit)? = null
+
+    /** Saved choice: automatic. */
+    const val SAVED_AUTO = "auto"
+
+    /** Saved choice: subtitles off. */
+    const val SAVED_OFF = "off"
+
+    private const val SEP = "\u001F"
+
+    internal fun encode(option: TrackOption, indexInType: Int): String =
+        listOf("sel", option.format.id.orEmpty(), option.format.language.orEmpty(), option.format.label.orEmpty(), indexInType.toString()).joinToString(SEP)
+
+    /** Applies a choice saved by [onUserChoice] to the tracks now loaded; false when they don't have it (yet). */
+    fun restore(player: Player, kind: TrackKind, saved: String): Boolean {
+        when (saved) {
+            SAVED_AUTO -> { applyAuto(player, kind); return true }
+            SAVED_OFF -> { applyDisable(player, kind); return true }
+        }
+        val parts = saved.split(SEP)
+        if (parts.size < 5 || parts[0] != "sel") return false
+        val options = menu(player, kind).options
+        if (options.isEmpty()) return false
+        val (id, lang, label) = Triple(parts[1], parts[2], parts[3])
+        val idx = parts[4].toIntOrNull() ?: -1
+        val match = options.firstOrNull { id.isNotEmpty() && it.format.id == id && (it.format.language.orEmpty() == lang) }
+            ?: options.firstOrNull { (lang.isNotEmpty() || label.isNotEmpty()) && it.format.language.orEmpty() == lang && it.format.label.orEmpty() == label }
+            ?: options.firstOrNull { lang.isNotEmpty() && it.format.language.orEmpty() == lang }
+            ?: options.getOrNull(idx)
+            ?: return true
+        applySelect(player, match)
+        return true
+    }
+
     fun menu(player: Player, kind: TrackKind): TrackMenu {
         val params = player.trackSelectionParameters
         val options = player.currentTracks.groups
@@ -26,20 +62,36 @@ object TrackOptions {
     }
 
     fun select(player: Player, option: TrackOption) {
+        applySelect(player, option)
+        val idx = menu(player, option.kind).options.indexOfFirst { it.group == option.group && it.index == option.index }
+        onUserChoice?.invoke(option.kind, encode(option, idx))
+    }
+
+    fun auto(player: Player, kind: TrackKind) {
+        applyAuto(player, kind)
+        onUserChoice?.invoke(kind, SAVED_AUTO)
+    }
+
+    fun disable(player: Player, kind: TrackKind) {
+        applyDisable(player, kind)
+        onUserChoice?.invoke(kind, SAVED_OFF)
+    }
+
+    private fun applySelect(player: Player, option: TrackOption) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(option.kind.type, false)
             .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.index))
             .build()
     }
 
-    fun auto(player: Player, kind: TrackKind) {
+    internal fun applyAuto(player: Player, kind: TrackKind) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(kind.type)
             .setTrackTypeDisabled(kind.type, false)
             .build()
     }
 
-    fun disable(player: Player, kind: TrackKind) {
+    private fun applyDisable(player: Player, kind: TrackKind) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(kind.type)
             .setTrackTypeDisabled(kind.type, true)

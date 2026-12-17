@@ -52,6 +52,7 @@ import com.streamdeck.player.core.data.Program
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ReminderEntity
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.KeyHint
@@ -195,7 +196,7 @@ private fun TvPrograms(c: ChannelEntity?, t: TimelineContent, onRange: (DayRange
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (c != null) {
-                ChannelLogo(c.logoUrl, c.name, 96.dp, corner = 22.dp)
+                ChannelLogo(c.logoUrl, c.name, LogoSize.Hero)
                 Text(c.name, style = MaterialTheme.typography.headlineMedium, color = p.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(channelMeta(c), style = MaterialTheme.typography.titleMedium, color = p.textSecondary, maxLines = 1)
                 t.programs?.firstOrNull { it.isLive(t.now) }?.let { live ->

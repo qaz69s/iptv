@@ -7,6 +7,7 @@
     <string name="play">播放</string>
     <string name="pause">暂停</string>
     <string name="reconnecting">正在重连…（%1$d/%2$d）</string>
+    <string name="connecting">正在连接…</string>
     <string name="playback_error">播放失败：%1$s</string>
     <string name="err_http">服务器返回 HTTP %1$d</string>
     <string name="err_http_with_reason">服务器返回 HTTP %1$d：%2$s</string>
@@ -19,7 +20,7 @@
     <string name="hint_brightness">亮度 %1$d%%</string>
     <string name="hint_volume">音量 %1$d%%</string>
     <string name="hint_seek">跳转 %1$s</string>
-    <string name="hint_seek_seconds">%1$s%2$d 秒</string>
+    <string name="gesture_seek_seconds">%1$d 秒</string>
     <string name="hint_speed">2 倍速播放中</string>
     <string name="hint_zoom_fill">放大填充</string>
     <string name="hint_zoom_fit">适应屏幕</string>
@@ -89,4 +90,24 @@
     <string name="err_audio">音频输出初始化失败</string>
     <string name="err_behind_live">已落后于直播窗口，请重试</string>
     <string name="err_unknown">未知播放错误</string>
+    <string name="sheet_more">更多</string>
+    <string name="quality_auto_value">自动（%1$s）</string>
+    <string name="mini_close">关闭播放</string>
+    <string name="epg_fix_action">更新节目单</string>
+    <string name="epg_fix_running">正在更新节目单… 已读取 %1$d 条</string>
+    <string name="epg_fix_done">节目单已更新：共 %1$d 条节目。</string>
+    <string name="epg_fix_failed">节目单更新失败：%1$s</string>
+    <string name="epg_status_no_source">这个列表没有节目单（EPG）地址。</string>
+    <string name="epg_status_not_loaded">节目单还没有下载。</string>
+    <string name="epg_status_not_matched">节目单里找不到这个频道。</string>
+    <string name="epg_status_no_programmes">节目单里有这个频道，但近期没有节目。</string>
+    <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
+    <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
+    <string name="mini_expand">展开播放器</string>
+    <string name="mini_previous">上一台</string>
+    <string name="mini_next">下一台</string>
+    <string name="sub_size">大小</string>
+    <string name="sub_color">颜色</string>
+    <string name="sub_background">背景</string>
+    <string name="sub_preview">字幕效果预览</string>
 </resources>

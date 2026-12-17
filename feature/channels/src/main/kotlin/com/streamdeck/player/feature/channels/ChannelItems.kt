@@ -36,7 +36,7 @@ import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.designsystem.backdropGlow
 import com.streamdeck.player.core.designsystem.formatClock
 import com.streamdeck.player.core.designsystem.onFocusGained
-import com.streamdeck.player.core.designsystem.tileTint
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.rememberNow
 import com.streamdeck.player.core.designsystem.R as DR
 
@@ -88,7 +88,7 @@ fun ChannelRow(
                 )
             }
             if (!compact) {
-                ChannelLogo(c.logoUrl, c.name, 46.dp, corner = 11.dp)
+                ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow)
                 Box(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -128,8 +128,8 @@ fun ChannelTile(item: ChannelListItem, onClick: (ChannelListItem) -> Unit, onLon
         contentDescription = c.name,
     ) {
         Column {
-            Box(Modifier.fillMaxWidth().height(86.dp).background(tileTint(c.name)), contentAlignment = Alignment.Center) {
-                ChannelLogo(c.logoUrl, c.name, 48.dp)
+            Box(Modifier.fillMaxWidth().height(86.dp).background(p.cardHigh), contentAlignment = Alignment.Center) {
+                ChannelLogo(c.logoUrl, c.name, LogoSize.Tile)
                 c.number?.let { Text(it.toString(), color = p.textSecondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) }
                 if (item.isFavorite) Icon(Icons.Default.Star, stringResource(R.string.favorited), tint = p.star, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp))
             }
@@ -155,8 +155,8 @@ fun ContinueCard(item: ChannelListItem, onClick: (ChannelListItem) -> Unit, modi
         contentDescription = listOfNotNull(c.name, item.nowTitle).joinToString(", "),
     ) {
         Column {
-            Box(Modifier.fillMaxWidth().height(110.dp).background(p.cardHigh).background(tileTint(c.name)).backdropGlow(Color.Transparent)) {
-                ChannelLogo(c.logoUrl, c.name, 44.dp, modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.fillMaxWidth().height(110.dp).background(p.cardHigh).backdropGlow(Color.Transparent)) {
+                ChannelLogo(c.logoUrl, c.name, LogoSize.Tile, modifier = Modifier.align(Alignment.Center))
             }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current)
@@ -192,9 +192,9 @@ fun TvChannelCard(
         contentDescription = listOfNotNull(c.number?.toString(), c.name, item.nowTitle).joinToString(", "),
     ) {
         Column {
-            Box(Modifier.fillMaxWidth().height(100.dp).background(tileTint(c.name)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(100.dp).background(p.cardHigh), contentAlignment = Alignment.Center) {
                 c.number?.let { Text(it.toString(), color = p.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) }
-                ChannelLogo(c.logoUrl, c.name, 58.dp, corner = 12.dp)
+                ChannelLogo(c.logoUrl, c.name, LogoSize.Tile)
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -223,7 +223,7 @@ fun TvChannelRow(item: ChannelListItem, onClick: (ChannelListItem) -> Unit, onLo
         val secondary = if (focused) p.onFocusFill.copy(alpha = 0.7f) else p.textSecondary
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(c.number?.toString().orEmpty(), color = secondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(44.dp))
-            ChannelLogo(c.logoUrl, c.name, 40.dp, corner = 8.dp)
+            ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

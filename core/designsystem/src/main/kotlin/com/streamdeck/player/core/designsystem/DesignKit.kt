@@ -4,8 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -47,12 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -70,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.decode.DataSource
 import coil.request.ImageRequest
 import com.streamdeck.player.core.datastore.LogoShape
 import kotlinx.coroutines.Dispatchers
@@ -102,20 +109,42 @@ fun FocusSurface(
 ) {
     var focused by remember { mutableStateOf(false) }
     val p = SdTheme.palette
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val bg = if (focused && focusFill) p.focusFill else container
     val ring = when {
         focused -> p.accent
         border != null -> border
         else -> Color.Transparent
     }
+    // Focus grows and a press dips, both on springs read in the draw phase only: moving focus along a TV row or
+    // tapping a row never re-lays out the list, and a quick D-pad run retargets smoothly instead of snapping.
+    val focusGrowth by animateFloatAsState(if (focused) focusScale else 1f, SdMotion.spatialSnappy(), label = "surfaceFocus")
+    val press by animateFloatAsState(if (pressed && enabled) 1f else 0f, SdMotion.spatialSnappy(), label = "surfacePress")
+    val animatedBg by animateColorAsState(bg, SdMotion.effects(), label = "surfaceBg")
+    val animatedRing by animateColorAsState(ring, SdMotion.effects(), label = "surfaceRing")
+    val ringWidth = if (focused) 2.5.dp else 1.dp
     Box(
         modifier
-            .then(if (focusScale != 1f) Modifier.scale(if (focused) focusScale else 1f) else Modifier)
+            .graphicsLayer {
+                // The dip is a fixed few pixels, so a small icon button and a full-width list row both read the same.
+                val dip = if (size.width > 0f) (PRESS_DEPTH_DP.dp.toPx() * 2f / size.width).coerceAtMost(MAX_PRESS_DIP) else 0f
+                val s = focusGrowth * (1f - dip * press)
+                scaleX = s
+                scaleY = s
+            }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(shape)
-            .then(if (bg != Color.Transparent) Modifier.background(bg, shape) else Modifier)
-            .then(if (ring != Color.Transparent) Modifier.border(if (focused) 2.5.dp else 1.dp, ring, shape) else Modifier)
-            .combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+            .then(if (bg != Color.Transparent || animatedBg.alpha > 0f) Modifier.background(animatedBg, shape) else Modifier)
+            .then(if (ring != Color.Transparent || animatedRing.alpha > 0f) Modifier.border(ringWidth, animatedRing, shape) else Modifier)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (focused && focusFill) p.onFocusFill else p.textPrimary) {
@@ -123,6 +152,10 @@ fun FocusSurface(
         }
     }
 }
+
+/** A pressed surface sinks in by this much on each side (touch and the TV OK key): the tap landed. */
+private const val PRESS_DEPTH_DP = 3f
+private const val MAX_PRESS_DIP = 0.06f
 
 /** Runs [block] when this element (or a child) gains focus — used by TV heroes that follow the focused card. */
 fun Modifier.onFocusGained(block: () -> Unit): Modifier = this.onFocusChanged { if (it.hasFocus) block() }
@@ -213,57 +246,88 @@ private val LOGO_COLORS = listOf(
 /** Deterministic, muted placeholder colour per channel name. */
 fun logoColor(name: String): Color = LOGO_COLORS[abs(name.hashCode()) % LOGO_COLORS.size]
 
+/** Width : height of the rounded logo tile (16:10), so wide wordmarks fill it instead of shrinking into a square. */
+const val LOGO_TILE_ASPECT = 1.6f
+
+/** Corner radius of the rounded logo tile as a share of its height (same look at every size). */
+private const val LOGO_CORNER_RATIO = 0.2f
+
+/** Even padding around the logo artwork as a share of the tile height (circle plates need more). */
+private const val LOGO_INSET_RATIO = 0.1f
+private const val LOGO_CIRCLE_INSET_RATIO = 0.17f
+
+/** Standard logo heights, so lists, side panel, player header and guide look the same. */
+object LogoSize {
+    /** Rows of channel lists, the side panel and the portrait player's channel list. */
+    val ListRow = 40.dp
+
+    /** Header next to the channel name (portrait player, TV hero). */
+    val Header = 44.dp
+
+    /** Tight rows (EPG grid channel column on phones). */
+    val Compact = 28.dp
+
+    /** Artwork area of grid tiles and cards. */
+    val Tile = 50.dp
+
+    /** Large detail panels (guide preview, programme page). */
+    val Hero = 72.dp
+}
+
+/** Tile width for a logo of height [height] under the current shape: 16:10 when rounded, 1:1 for square / circle. */
+@Composable
+fun logoTileWidth(height: Dp): Dp = if (LocalLogoShape.current == LogoShape.ROUNDED) height * LOGO_TILE_ASPECT else height
+
 /**
- * Channel logo on a rounded / square / circular plate ([LocalLogoShape], chosen in settings; [corner] is used for the
- * rounded shape). Without a logo (or while it loads / when it fails) the plate shows the channel initials on a muted
- * colour, so lists never show empty holes. Once the logo has loaded, the plate takes a colour derived from the image
- * (see [computeLogoPlate]), cached per URL. Requests are down-sampled to the displayed size (spec §5); SVG logos are
- * rasterised by the app's ImageLoader at that size.
+ * Channel logo tile, [size] tall. The shape follows [LocalLogoShape] (settings): rounded = 16:10 tile, square = 1:1
+ * with small corners, circle. The artwork fills the tile with a small even inset (ContentScale.Fit), on a neutral
+ * plate with a hairline border; only white / light logos get a solid brand-colour plate (see [computeLogoPlate],
+ * cached per URL). Without a logo, while it loads or when it fails, a gradient seeded from the channel name shows
+ * the initials; the real logo crossfades in once its plate is known. Requests are down-sampled to the displayed
+ * size (spec §5); SVG logos are rasterised by the app's ImageLoader at that size.
  */
 @Composable
-fun ChannelLogo(url: String?, name: String, size: Dp, modifier: Modifier = Modifier, corner: Dp = size / 5) {
+fun ChannelLogo(url: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val key = url?.takeIf { it.isNotBlank() }
     var loaded by remember(key) { mutableStateOf(false) }
-    var plate by remember(key) { mutableStateOf(key?.let { LogoColorCache.get(it) }) }
+    var plate by remember(key) { mutableStateOf(key?.let { LogoPlateCache.get(it) }) }
     var decoded by remember(key) { mutableStateOf<Bitmap?>(null) }
+    // Logos served from the memory cache (scrolling back) appear at once instead of fading in again.
+    var instant by remember(key) { mutableStateOf(false) }
     val logoShape = LocalLogoShape.current
-    val shape = when (logoShape) {
-        LogoShape.CIRCLE -> CircleShape
-        LogoShape.SQUARE -> RoundedCornerShape(size * 0.06f)
-        LogoShape.ROUNDED -> RoundedCornerShape(corner)
-    }
-    val inset = if (logoShape == LogoShape.CIRCLE) size * 0.17f else size / 10
-    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
-    val placeholder = remember(name) { logoColor(name) }
-    val target = if (loaded) plate ?: placeholder else placeholder
-    val bg by animateColorAsState(target, animationSpec = tween(220), label = "logoPlate")
+    val width = logoTileWidth(size)
+    val shape = logoTileShape(logoShape, size)
+    val inset = size * if (logoShape == LogoShape.CIRCLE) LOGO_CIRCLE_INSET_RATIO else LOGO_INSET_RATIO
+    val revealed = loaded && plate != null
+    val reveal by animateFloatAsState(if (revealed) 1f else 0f, animationSpec = if (instant) snap() else tween(280), label = "logoReveal")
+    val colors = logoPlateColors(plate)
+    val bg by animateColorAsState(colors.first, animationSpec = tween(220), label = "logoPlate")
+    val ring by animateColorAsState(colors.second, animationSpec = tween(220), label = "logoRing")
 
     LaunchedEffect(decoded) {
         val bmp = decoded ?: return@LaunchedEffect
         if (key == null || plate != null) return@LaunchedEffect
-        val c = withContext(Dispatchers.Default) { runCatching { computeLogoPlate(bmp) }.getOrNull() }
-        if (c != null) {
-            LogoColorCache.put(key, c)
-            plate = c
-        }
+        val c = withContext(Dispatchers.Default) { runCatching { computeLogoPlate(bmp) }.getOrNull() } ?: LogoPlate.Neutral
+        LogoPlateCache.put(key, c)
+        plate = c
     }
 
     Box(
-        modifier.size(size).clip(shape).background(bg, shape).semantics { contentDescription = name },
+        modifier.size(width, size).clip(shape).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        if (!loaded) {
-            val label = remember(name) { logoInitials(name) }
-            Text(
-                label, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1,
-                fontSize = (size.value * if (label.length > 3) 0.22f else 0.28f).sp,
-            )
+        if (reveal < 1f) LogoPlaceholder(name, width, size, Modifier.matchParentSize().graphicsLayer { alpha = 1f - reveal })
+        if (reveal > 0f) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = reveal }.background(bg, shape).border(LOGO_HAIRLINE, ring, shape))
         }
         if (key != null) {
-            val request = remember(key, px) {
-                // Software bitmap so Palette can read the pixels.
-                ImageRequest.Builder(ctx).data(key).size(px).allowHardware(false).crossfade(false).build()
+            val request = remember(key, width, size) {
+                with(density) {
+                    // Software bitmap so the plate can be computed from the pixels.
+                    ImageRequest.Builder(ctx).data(key).size(width.roundToPx(), size.roundToPx()).allowHardware(false).crossfade(false).build()
+                }
             }
             AsyncImage(
                 model = request,
@@ -271,13 +335,61 @@ fun ChannelLogo(url: String?, name: String, size: Dp, modifier: Modifier = Modif
                 contentScale = ContentScale.Fit,
                 onState = { s ->
                     loaded = s is AsyncImagePainter.State.Success
+                    if (s is AsyncImagePainter.State.Success) instant = s.result.dataSource == DataSource.MEMORY_CACHE && plate != null
                     if (s is AsyncImagePainter.State.Success && plate == null) {
-                        decoded = (s.result.drawable as? BitmapDrawable)?.bitmap
+                        val bmp = (s.result.drawable as? BitmapDrawable)?.bitmap
+                        if (bmp != null) decoded = bmp else plate = LogoPlate.Neutral
                     }
                 },
-                modifier = Modifier.padding(inset).size(size),
+                modifier = Modifier.matchParentSize().padding(inset).graphicsLayer { alpha = reveal },
             )
         }
+    }
+}
+
+private val LOGO_HAIRLINE = 0.75.dp
+
+private fun logoTileShape(logoShape: LogoShape, height: Dp): Shape = when (logoShape) {
+    LogoShape.CIRCLE -> CircleShape
+    LogoShape.SQUARE -> RoundedCornerShape(height * 0.1f)
+    LogoShape.ROUNDED -> RoundedCornerShape(height * LOGO_CORNER_RATIO)
+}
+
+/** Plate fill and hairline colour for the current theme; null (not computed yet) reads as neutral. */
+@Composable
+private fun logoPlateColors(plate: LogoPlate?): Pair<Color, Color> {
+    val p = SdTheme.palette
+    val neutral = if (p.isDark) p.cardHigh else LOGO_PLATE_LIGHT
+    val neutralRing = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    return when (plate) {
+        null, LogoPlate.Neutral -> neutral to neutralRing
+        LogoPlate.Light -> LOGO_PLATE_LIGHT to Color.Black.copy(alpha = 0.08f)
+        is LogoPlate.Solid -> plate.color to Color.Black.copy(alpha = 0.06f)
+    }
+}
+
+/** No-logo plate: name-seeded gradient with bold white initials sized to fit. */
+@Composable
+private fun LogoPlaceholder(name: String, width: Dp, height: Dp, modifier: Modifier) {
+    val colors = remember(name) { logoPlaceholderGradient(name) }
+    val label = remember(name) { logoInitials(name) }
+    val fontSize = with(androidx.compose.ui.platform.LocalDensity.current) {
+        logoInitialsSize(label, width.value, height.value).dp.toSp()
+    }
+    Box(
+        modifier.background(Brush.linearGradient(listOf(colors.first, colors.second))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            fontSize = fontSize,
+            lineHeight = fontSize,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 1f), 3f)),
+        )
     }
 }
 
@@ -370,10 +482,21 @@ fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content: @Compo
     }
 }
 
-/** Coloured icon tile used by settings rows. */
+/**
+ * Shape of an icon plate [size] wide, following the icon style setting ([LocalLogoShape]): circle, square (small
+ * corners) or rounded square, so settings icons, badges and channel logos share one style.
+ */
+@Composable
+fun iconPlateShape(size: Dp): Shape = when (LocalLogoShape.current) {
+    LogoShape.CIRCLE -> CircleShape
+    LogoShape.SQUARE -> RoundedCornerShape(size * 0.1f)
+    LogoShape.ROUNDED -> RoundedCornerShape(size * 0.3f)
+}
+
+/** Coloured icon tile used by settings rows; its shape follows the icon style setting. */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    Box(modifier.size(size).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(iconPlateShape(size)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.55f))
     }
 }

@@ -12,6 +12,8 @@ import com.streamdeck.player.core.database.GroupCount
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -62,6 +64,30 @@ class ChannelRepository @Inject constructor(private val dao: ChannelDao, private
         pager { dao.search(pid, FtsQuery.of(query), sort.name, epgClock.sourceNow()) }
 
     suspend fun get(id: Long) = dao.get(id)
+
+    /**
+     * Follows [initial] across playlist re-imports. A re-import (update on start / interval, manual refresh) replaces
+     * every channel and group row, so the id and groupId change, and for entries without tvg-id the uniqueKey (a hash of
+     * the possibly tokenised URL) changes too. Emits the current row whenever it changes or is replaced by its successor.
+     */
+    fun track(initial: ChannelEntity): Flow<ChannelEntity> = flow {
+        var cur = initial
+        while (true) {
+            val row = dao.observe(cur.id).first { it != cur }
+            val next = row?.takeIf { !it.pending && it.playlistId == cur.playlistId } ?: successor(cur)
+            if (next == null) {
+                // Mid-swap or the channel was removed: try again once the playlist's rows change.
+                dao.observeLiveCount(cur.playlistId).drop(1).first()
+                continue
+            }
+            cur = next
+            emit(next)
+        }
+    }
+
+    /** The live row that replaced [old] after a re-import, if any. */
+    suspend fun successor(old: ChannelEntity): ChannelEntity? =
+        ChannelSuccessor.pick(old, dao.successorCandidates(old.playlistId, old.uniqueKey, old.tvgId, old.name))
     suspend fun group(id: Long) = dao.group(id)
 
     /** Zapping skips locked channels unless the parental PIN was entered recently (spec §4.7). */
@@ -94,6 +120,18 @@ class ChannelRepository @Inject constructor(private val dao: ChannelDao, private
         const val RAIL_LIMIT = 20
         const val GROUP_LIMIT = 500
         const val TICK_MS = 60_000L
+    }
+}
+
+/** Picks the re-imported version of a channel: same key, then same tvg-id, then same name (same group first). */
+object ChannelSuccessor {
+    fun pick(old: ChannelEntity, candidates: List<ChannelEntity>): ChannelEntity? {
+        val live = candidates.filter { !it.pending && it.playlistId == old.playlistId }
+        val byTvg = old.tvgId?.let { t -> live.filter { it.tvgId == t } }.orEmpty()
+        val byName = live.filter { it.name == old.name }
+        return live.firstOrNull { it.uniqueKey == old.uniqueKey }
+            ?: byTvg.firstOrNull { it.groupName == old.groupName } ?: byTvg.firstOrNull()
+            ?: byName.firstOrNull { it.groupName == old.groupName } ?: byName.firstOrNull()
     }
 }
 

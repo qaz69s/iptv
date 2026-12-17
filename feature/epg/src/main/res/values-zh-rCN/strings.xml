@@ -44,4 +44,7 @@
     <string name="assign_epg_hint">选择与该频道对应的节目单频道。</string>
     <string name="no_epg_matches">没有匹配的节目单频道</string>
     <string name="close">关闭</string>
+    <string name="epg_done">节目单已更新：共 %1$d 条节目。</string>
+    <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
+    <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
 </resources>

@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.settings
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,6 +95,7 @@ import com.streamdeck.player.core.designsystem.SettingsGroup
 import com.streamdeck.player.core.designsystem.SettingsRow
 import com.streamdeck.player.core.designsystem.findActivity
 import com.streamdeck.player.core.designsystem.focusRing
+import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.designsystem.rememberIsTv
 import kotlin.math.roundToInt
 import com.streamdeck.player.core.designsystem.R as DR
@@ -130,7 +134,7 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::restore) }
     val pick: (String, List<Choice<Any>>, Any, (Any) -> Unit) -> Unit = { title, opts, sel, onPick -> dialog = Dialog.Pick(title, opts, sel, onPick) }
 
-    Box(Modifier.fillMaxSize().background(p.background).then(if (tv) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))) {
+    Box(Modifier.fillMaxSize().background(p.background).then(if (tv) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility))) {
         if (s.lockSettings && hasPin && !unlocked && !vm.parental.isUnlocked()) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.Lock, null, tint = p.hueAmber, modifier = Modifier.size(44.dp))
@@ -289,7 +293,7 @@ private fun PlaylistCard(summary: PlaylistSummary?, onClick: () -> Unit) {
             Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.16f), Color.Transparent))).padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(60.dp).background(p.accent, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(60.dp).background(p.accent, iconPlateShape(60.dp)), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = p.onAccent, modifier = Modifier.size(30.dp))
             }
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -305,8 +309,8 @@ private fun PlaylistCard(summary: PlaylistSummary?, onClick: () -> Unit) {
 private fun messageText(m: SettingsMessage): String = when (m) {
     SettingsMessage.Exported -> stringResource(R.string.backup_done)
     SettingsMessage.HistoryCleared -> stringResource(R.string.history_cleared)
-    SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated)
-    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, if (m.reason == "INVALID_BACKUP") stringResource(R.string.backup_invalid) else m.reason)
+    is SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated_count, m.playlists, m.programmes)
+    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, when (m.reason) { "INVALID_BACKUP" -> stringResource(R.string.backup_invalid); SettingsViewModel.NO_GUIDE -> stringResource(R.string.epg_no_guide); com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist); com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html); else -> m.reason })
     is SettingsMessage.Restored -> buildString {
         append(stringResource(R.string.restore_done, m.result.playlists, m.result.favorites))
         if (m.result.needPassword.isNotEmpty()) append("\n").append(stringResource(R.string.restore_need_password, m.result.needPassword.joinToString()))

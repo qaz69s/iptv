@@ -107,7 +107,21 @@ class PlayerController @Inject constructor(
     private var multicastLock: WifiManager.MulticastLock? = null
     private val cleartextClient: OkHttpClient by lazy { okHttp.allowingCleartext() }
 
+    /** Audio / subtitle choice per channel (keyed by the channel's stream URL), restored when it plays again. */
+    private val trackPrefs by lazy { context.getSharedPreferences("track_choices", Context.MODE_PRIVATE) }
+
+    /** Kinds whose saved choice still waits for the current stream's tracks to load. */
+    private val pendingRestore = mutableSetOf<TrackKind>()
+
+    private fun trackKey(kind: TrackKind): String? = request?.url?.let { "${kind.name}:$it" }
+
     init {
+        TrackOptions.onUserChoice = { kind, value ->
+            if (kind != TrackKind.VIDEO) {
+                pendingRestore.remove(kind)
+                trackKey(kind)?.let { trackPrefs.edit().putString(it, value).apply() }
+            }
+        }
         scope.launch {
             settings.settings.map { Triple(PlayerConfig(it.decoder, it.buffer), it.reconnectMax, it.allowMetered) }
                 .distinctUntilChanged()
@@ -183,7 +197,55 @@ class PlayerController @Inject constructor(
             publish()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = onPlayPauseChanged(playWhenReady)
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = restoreTracks()
         override fun onPlayerError(error: PlaybackException) = handleError(error)
+    }
+
+    /** When a live stream was paused (elapsedRealtime), 0 while playing. */
+    private var pausedAtMs = 0L
+
+    /**
+     * A live stream paused for a while can't simply continue: its old position has left the playlist window, or the
+     * server dropped the idle TS connection and the loader waits forever on a dead socket (frozen frame, no buffering).
+     * So resuming it reopens the current mirror at the live edge.
+     */
+    private fun onPlayPauseChanged(playWhenReady: Boolean) {
+        val p = _player.value ?: return
+        if (!playWhenReady) {
+            pausedAtMs = android.os.SystemClock.elapsedRealtime()
+            return
+        }
+        val pausedFor = if (pausedAtMs > 0) android.os.SystemClock.elapsedRealtime() - pausedAtMs else 0L
+        pausedAtMs = 0L
+        if (pausedFor < LIVE_RESUME_RELOAD_MS || request == null) return
+        if (!p.isCurrentMediaItemLive && p.isCurrentMediaItemSeekable) return
+        val index = sourceIndex
+        scope.launch { if (request != null) openSource(index) }
+    }
+
+    /** Re-applies the channel's remembered audio / subtitle choice once its tracks are known. */
+    private fun restoreTracks() {
+        val p = _player.value ?: return
+        if (pendingRestore.isEmpty()) return
+        for (kind in pendingRestore.toList()) {
+            val saved = trackKey(kind)?.let { trackPrefs.getString(it, null) }
+            if (saved == null) { pendingRestore.remove(kind); continue }
+            if (TrackOptions.restore(p, kind, saved)) pendingRestore.remove(kind)
+        }
+    }
+
+    /** A new stream starts from the defaults (another channel's override or "subtitles off" must not leak in). */
+    private fun resetTracks(p: ExoPlayer) {
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(TrackKind.AUDIO.type)
+            .clearOverridesOfType(TrackKind.TEXT.type)
+            .setTrackTypeDisabled(TrackKind.AUDIO.type, false)
+            .setTrackTypeDisabled(TrackKind.TEXT.type, false)
+            .build()
+        pendingRestore.clear()
+        pendingRestore += TrackKind.AUDIO
+        pendingRestore += TrackKind.TEXT
     }
 
     private fun publish() {
@@ -243,12 +305,14 @@ class PlayerController @Inject constructor(
         sourceIndex = index.mod(sources.size)
         val url = sources[sourceIndex]
         hlsFallbackTried = false
+        pausedAtMs = 0L
         startedPlaying = false
         rebuffers.clear()
         _current.value = req.copy(url = url)
         _source.value = if (sources.size > 1) SourceInfo(sourceIndex, sources.size) else null
         updateMulticastLock(url)
         val p = obtainPlayer()
+        resetTracks(p)
         p.setMediaItem(req.toMediaItem(url), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
@@ -514,6 +578,8 @@ class PlayerController @Inject constructor(
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
         private const val SOURCE_STALL_MS = 12_000L
+        /** A live stream paused longer than this is reopened at the live edge on resume. */
+        private const val LIVE_RESUME_RELOAD_MS = 3_000L
 
         /** This many rebuffers (or live-window falls) within [STUTTER_WINDOW_MS] move a live channel to its next mirror. */
         private const val STUTTER_LIMIT = 4

@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.epg
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -70,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.data.Program
 import com.streamdeck.player.core.database.GridChannel
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.KeyHint
@@ -98,7 +102,7 @@ private data class Selected(val row: GridChannel, val program: Program)
 /** Geometry differs between phone and TV; everything else is shared. */
 private data class GridMetrics(val dpPerMinute: Dp, val rowHeight: Dp, val channelCol: Dp, val gap: Dp)
 
-private val PhoneMetrics = GridMetrics(4.dp, 50.dp, 112.dp, 5.dp)
+private val PhoneMetrics = GridMetrics(4.dp, 50.dp, 124.dp, 5.dp)
 private val TvMetrics = GridMetrics(6.dp, 60.dp, 184.dp, 8.dp)
 
 /**
@@ -150,7 +154,7 @@ fun EpgGridScreen(
 
     Column(
         Modifier.fillMaxSize().background(p.background)
-            .then(if (tv) Modifier.padding(start = 24.dp, top = 24.dp, end = 32.dp, bottom = 16.dp) else Modifier.windowInsetsPadding(WindowInsets.statusBars)),
+            .then(if (tv) Modifier.padding(start = 24.dp, top = 24.dp, end = 32.dp, bottom = 16.dp) else Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)),
     ) {
         if (tv) {
             Preview(preview)
@@ -243,6 +247,10 @@ private fun RefreshLine(refresh: EpgRefreshState, onDismiss: () -> Unit) {
             Text(stringResource(R.string.epg_failed, errorText(refresh.reason)), color = p.live, modifier = Modifier.weight(1f))
             TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_ok), color = p.accent) }
         }
+        is EpgRefreshState.Done -> Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.epg_done, refresh.count), color = p.textSecondary, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_ok), color = p.accent) }
+        }
         EpgRefreshState.Idle -> Unit
     }
 }
@@ -297,7 +305,7 @@ private fun Preview(sel: Selected?) {
                 .backdropGlow(p.cardHigh),
             contentAlignment = Alignment.Center,
         ) {
-            sel?.let { ChannelLogo(it.row.logoUrl, it.row.name, 64.dp) }
+            sel?.let { ChannelLogo(it.row.logoUrl, it.row.name, LogoSize.Hero) }
         }
         Column(Modifier.weight(1f).padding(start = 28.dp)) {
             if (sel == null) {
@@ -385,7 +393,7 @@ private fun GridRow(
             contentDescription = row.name,
         ) { focused ->
             Row(Modifier.fillMaxSize().padding(horizontal = if (tv) 10.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(row.logoUrl, row.name, if (tv) 36.dp else 30.dp, corner = 8.dp)
+                ChannelLogo(row.logoUrl, row.name, if (tv) 36.dp else LogoSize.Compact)
                 Column(Modifier.padding(start = 8.dp)) {
                     Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current)
                     row.number?.let { Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = if (focused) p.onFocusFill.copy(alpha = 0.6f) else p.textTertiary) }
@@ -468,5 +476,7 @@ private fun ProgramCell(
 @Composable
 internal fun errorText(reason: String): String = when (reason) {
     com.streamdeck.player.core.data.EpgRepository.NO_EPG -> stringResource(R.string.no_epg_source)
+    com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist)
+    com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html)
     else -> reason
 }

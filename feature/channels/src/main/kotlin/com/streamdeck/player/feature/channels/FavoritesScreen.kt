@@ -52,7 +52,7 @@ fun FavoritesScreen(onPlay: (ChannelListItem) -> Unit, vm: FavoritesViewModel = 
         when {
             refresh is LoadState.Loading && items.itemCount == 0 -> LoadingState()
             items.itemCount == 0 -> EmptyState(stringResource(R.string.no_favorites))
-            else -> LazyColumn(contentPadding = PaddingValues(top = 16.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 0.dp)) {
+            else -> LazyColumn(contentPadding = PaddingValues(top = 16.dp, bottom = 110.dp + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current), verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 0.dp)) {
                 items(items.itemCount, key = items.itemKey { it.channel.id }) { i ->
                     val item = items[i] ?: return@items
                     if (tv) TvChannelRow(item, onPlay, vm::toggle) else ChannelRow(item, onPlay, vm::toggle)

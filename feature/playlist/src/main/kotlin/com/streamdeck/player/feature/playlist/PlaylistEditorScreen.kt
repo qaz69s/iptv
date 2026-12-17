@@ -56,6 +56,7 @@ import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ChannelGroupEntity
 import com.streamdeck.player.core.designsystem.ActionPanel
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.IconTile
@@ -187,7 +188,7 @@ private fun PhoneEditor(
                     items(channels, key = { it.id }) { c ->
                         EditorRow(
                             title = c.name, number = c.number, hidden = c.hidden, locked = c.locked,
-                            leading = { ChannelLogo(c.logoUrl, c.name, 40.dp) },
+                            leading = { ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow) },
                             onClick = { onDialog(EditorDialog.ChannelActions(c)) }, onMore = { onDialog(EditorDialog.ChannelActions(c)) },
                         )
                     }
@@ -300,7 +301,7 @@ private fun TvEditor(
                         items(channels, key = { it.id }) { c ->
                             TvEditorItem(
                                 title = listOfNotNull(c.number?.toString(), c.name).joinToString("  "), hidden = c.hidden, locked = c.locked, selected = false,
-                                leading = { ChannelLogo(c.logoUrl, c.name, 40.dp) },
+                                leading = { ChannelLogo(c.logoUrl, c.name, LogoSize.ListRow) },
                                 onClick = { onDialog(EditorDialog.ChannelActions(c)) }, onLongClick = { onDialog(EditorDialog.ChannelActions(c)) },
                             )
                         }

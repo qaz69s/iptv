@@ -108,8 +108,12 @@
     <string name="playlist_summary">%1$s · %2$d channels · updated %3$s</string>
     <string name="playlists_card">Playlists</string>
     <string name="decoder_hw_short">Hardware first</string>
-    <string name="logo_shape">Channel logo shape</string>
+    <string name="logo_shape">Icon style</string>
     <string name="logo_shape_rounded">Rounded rectangle</string>
     <string name="logo_shape_square">Square</string>
     <string name="logo_shape_circle">Circle</string>
+    <string name="epg_updated_count">Guides updated: %1$d playlist(s), %2$d programmes.</string>
+    <string name="epg_no_guide">No enabled playlist has a guide (EPG) URL.</string>
+    <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
+    <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
 </resources>

@@ -14,6 +14,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.FocusSurface
+import com.streamdeck.player.core.designsystem.LogoSize
+import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,10 +32,10 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import coil.compose.AsyncImage
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.player.PlaybackError
 import com.streamdeck.player.core.player.PlaybackState
@@ -92,55 +102,78 @@ fun BoxScope.PlayerOverlay(
     /** Active CDN mirror of the channel; null hides the “线路” chip. */
     source: SourceInfo? = null,
     onSwitchSource: () -> Unit = {},
+    /** Opens the settings sheet on its 字幕 page; null hides the CC button. */
+    onCaptions: (() -> Unit)? = null,
+    /** Start the current programme over (回看); false greys the centre button out. */
+    canStartOver: Boolean = false,
+    onStartOver: () -> Unit = {},
 ) {
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+    // Top bar: back, channel identity, then the actions. Slides down a few dp as it fades in, up as it leaves.
+    AnimatedVisibility(visible, enter = chromeEnterTop(), exit = chromeExitTop(), modifier = Modifier.align(Alignment.TopCenter)) {
         Row(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(TopScrim)
+                .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (!tv) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), tint = Color.White) }
-            channel?.logoUrl?.let {
-                AsyncImage(model = it, contentDescription = stringResource(R.string.player_logo), modifier = Modifier.size(40.dp))
+            if (!tv) ChromeIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(DR.string.ds_back), onBack)
+            channel?.let {
+                ChannelLogo(it.logoUrl, it.name, LogoSize.Header, modifier = Modifier.padding(horizontal = 6.dp))
             }
-            Column(Modifier.weight(1f)) {
-                val title = titleOverride ?: channel?.let { listOfNotNull(it.number?.toString(), it.name).joinToString("  ") }.orEmpty()
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                sleepLeftMs?.let {
-                    Text(stringResource(R.string.sleep_remaining, formatDuration(it)), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Clock()
-            SourceChip(source) { onSwitchSource(); onInteraction() }
-            if (!tv && onToggleFavorite != null) {
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                        stringResource(if (isFavorite) R.string.unfavorite else R.string.favorite), tint = Color.White,
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                val title = titleOverride ?: channel?.name.orEmpty()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    channel?.number?.takeIf { titleOverride == null }?.let { n ->
+                        Text(
+                            n.toString(), color = Chrome.OnGlassMuted, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
+                    Text(
+                        title, color = Chrome.OnGlass, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val sub = sleepLeftMs?.let { stringResource(R.string.sleep_remaining, formatDuration(it)) }
+                    ?: program?.title?.takeIf { catchup == null }
+                sub?.let { Text(it, color = Chrome.OnGlassMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Clock(Modifier.padding(horizontal = 8.dp))
+            SourceChip(source) { onSwitchSource(); onInteraction() }
+            if (!tv && onToggleFavorite != null) {
+                ChromeIconButton(
+                    if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    stringResource(if (isFavorite) R.string.unfavorite else R.string.favorite),
+                    onToggleFavorite,
+                    modifier = Modifier.popOnChange(isFavorite),
+                    tint = if (isFavorite) FavoriteGold else Chrome.OnGlass,
+                )
             }
             castButton()
-            onPip?.let { pip ->
-                IconButton(onClick = pip) { Icon(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), tint = Color.White) }
-            }
-            onChannelList?.let { open ->
-                IconButton(onClick = open) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.channel_list), tint = Color.White) }
-            }
-            if (!tv) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Default.Settings, stringResource(R.string.player_settings), tint = Color.White, modifier = Modifier.size(SETTINGS_GLYPH))
-                }
-            }
+            onPip?.let { ChromeIconButton(Icons.Default.PictureInPictureAlt, stringResource(R.string.picture_in_picture), it) }
+            onChannelList?.let { ChromeIconButton(Icons.AutoMirrored.Filled.List, stringResource(R.string.channel_list), it) }
+            onCaptions?.let { ChromeIconButton(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), it) }
+            if (!tv) ChromeIconButton(Icons.Default.Settings, stringResource(R.string.player_settings), onOpenSettings, glyph = SETTINGS_GLYPH)
         }
     }
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+    // Centre: the same play / pause cluster as the portrait player, so the two layouts feel like one player.
+    if (!tv) {
+        AnimatedVisibility(visible, enter = chromeEnterCenter(), exit = chromeExitCenter(), modifier = Modifier.align(Alignment.Center)) {
+            CenterPlayControls(
+                playing = rememberIsPlaying(player),
+                onTogglePause = { player?.let { it.playWhenReady = !it.playWhenReady }; onInteraction() },
+                canStartOver = canStartOver,
+                onStartOver = { onStartOver(); onInteraction() },
+                large = true,
+            )
+        }
+    }
+    AnimatedVisibility(visible, enter = chromeEnterBottom(), exit = chromeExitBottom(), modifier = Modifier.align(Alignment.BottomCenter)) {
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                .padding(16.dp),
+                .background(BottomScrim)
+                .padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 16.dp),
         ) {
             program?.let { ProgramBar(it) }
             catchup?.let { w -> CatchupBar(w, onGoLive) }
@@ -149,31 +182,56 @@ fun BoxScope.PlayerOverlay(
     }
 }
 
+/** Favourite star on the picture: warm gold that reads on any frame. */
+internal val FavoriteGold = Color(0xFFFFC94A)
+
 @Composable
 private fun CatchupBar(w: CatchupWindow, onGoLive: () -> Unit) {
     val ctx = LocalContext.current
     val fmt = remember(ctx) { DateFormat.getTimeFormat(ctx) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 8.dp)) {
         Text(
             stringResource(R.string.catchup_badge, fmt.format(Date(w.start))),
-            color = Color.Black, style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+            color = Chrome.OnGlass, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.glass().then(ChipPadding),
         )
-        Button(onClick = onGoLive) { Text(stringResource(R.string.go_live)) }
+        LiveButton(onGoLive)
     }
 }
 
+/** “回到直播” as a red pill with a live dot. */
 @Composable
-private fun Clock() {
+internal fun LiveButton(onGoLive: () -> Unit) {
+    FocusSurface(
+        onClick = onGoLive, shape = Chrome.Pill, container = LiveRed, contentDescription = stringResource(R.string.go_live),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(Color.White, CircleShape))
+            Text(
+                stringResource(R.string.go_live), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+    }
+}
+
+private val LiveRed = Color(0xFFE5323F)
+
+@Composable
+private fun Clock(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val fmt = remember(ctx) { DateFormat.getTimeFormat(ctx) }
+    // Minute resolution is all a clock shows: wake once a minute, on the minute, instead of every second.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
-            delay(1_000)
+            delay(MINUTE_MS - value % MINUTE_MS + 50)
         }
     }
-    Text(DateFormat.getTimeFormat(ctx).format(Date(now)), color = Color.White, style = MaterialTheme.typography.titleMedium)
+    Text(fmt.format(Date(now)), color = Chrome.OnGlass, style = MaterialTheme.typography.titleSmall, modifier = modifier)
 }
+
+private const val MINUTE_MS = 60_000L
 
 @Composable
 private fun ProgramBar(p: OverlayProgram) {
@@ -186,26 +244,48 @@ private fun ProgramBar(p: OverlayProgram) {
         }
     }
     val progress = if (p.endMs > p.startMs) ((now - p.startMs).toFloat() / (p.endMs - p.startMs)).coerceIn(0f, 1f) else 0f
-    Text("${fmt.format(Date(p.startMs))}–${fmt.format(Date(p.endMs))}  ${p.title}", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-    p.nextTitle?.let { Text(stringResource(R.string.next_program, it), color = Color.White.copy(alpha = 0.7f), maxLines = 1) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            p.title, color = Chrome.OnGlass, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        Text(
+            "${fmt.format(Date(p.startMs))} – ${fmt.format(Date(p.endMs))}", color = Chrome.OnGlassMuted,
+            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+    ThinTrack({ progress }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+    p.nextTitle?.let {
+        Text(stringResource(R.string.next_program, it), color = Chrome.OnGlassMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 3 dp white-on-glass track for programme progress on the picture. */
+@Composable
+private fun ThinTrack(progress: () -> Float, modifier: Modifier) {
+    Box(
+        modifier.height(3.dp).clip(Chrome.Pill).background(Color.White.copy(alpha = 0.24f))
+            .drawBehind { drawRect(Color.White, size = size.copy(width = size.width * progress().coerceIn(0f, 1f))) },
+    )
 }
 
 @Composable
 private fun VodControls(player: Player, tv: Boolean, onInteraction: () -> Unit) {
+    // 4 updates a second: the thumb glides instead of hopping every half second.
     val pos by produceState(player.currentPosition, player) {
         while (true) {
             value = player.currentPosition
-            delay(500)
+            delay(250)
         }
     }
     val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!tv) {
+    val playing = rememberIsPlaying(player)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Phones have the big play / pause in the centre; TV keeps it here next to the time.
+        if (tv) {
             IconButton(onClick = { player.playWhenReady = !player.playWhenReady; onInteraction() }) {
-                val playing = player.playWhenReady
                 Icon(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                     stringResource(if (playing) R.string.pause else R.string.play),
@@ -213,45 +293,81 @@ private fun VodControls(player: Player, tv: Boolean, onInteraction: () -> Unit) 
                 )
             }
         }
-        Text(formatDuration(if (dragging) (dragValue * duration).toLong() else pos), color = Color.White)
+        Text(formatDuration(if (dragging) (dragValue * duration).toLong() else pos), color = Chrome.OnGlass, style = MaterialTheme.typography.labelLarge)
         Slider(
             value = if (dragging) dragValue else (pos.toFloat() / duration).coerceIn(0f, 1f),
             onValueChange = { dragging = true; dragValue = it; onInteraction() },
             onValueChangeFinished = { player.seekTo((dragValue * duration).toLong()); dragging = false },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+            ),
             modifier = Modifier.weight(1f),
         )
-        Text(formatDuration(duration), color = Color.White)
+        Text(formatDuration(duration), color = Chrome.OnGlassMuted, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-fun BoxScope.StatusLayer(state: PlaybackState, onRetry: () -> Unit) {
-    when (state) {
-        PlaybackState.Buffering -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-        is PlaybackState.Reconnecting -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Text(
-                stringResource(R.string.reconnecting, state.attempt, state.maxAttempts),
-                color = Color.White, modifier = Modifier.padding(12.dp),
-            )
+fun BoxScope.StatusLayer(state: PlaybackState, onRetry: () -> Unit, connecting: Boolean = false) {
+    // A spinner only for a real stall: short rebuffers (switching views, zapping, a slow segment) stay quiet.
+    var stalled by remember { mutableStateOf(false) }
+    LaunchedEffect(state is PlaybackState.Buffering) {
+        stalled = false
+        if (state is PlaybackState.Buffering) { delay(SPINNER_DELAY_MS); stalled = true }
+    }
+    // Each status fades / scales in and out instead of popping, and the last one is kept while it leaves.
+    val shown: PlaybackState? = when (state) {
+        PlaybackState.Buffering -> state.takeIf { !connecting && stalled }
+        is PlaybackState.Reconnecting, is PlaybackState.Error -> state
+        else -> null
+    }
+    FadeSwap(shown, Modifier.align(Alignment.Center)) { s ->
+        when (s) {
+            PlaybackState.Buffering -> CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+            is PlaybackState.Reconnecting -> Column(
+                Modifier.glass(Chrome.Card).padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
+                Text(
+                    stringResource(R.string.reconnecting, s.attempt, s.maxAttempts),
+                    color = Chrome.OnGlass, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            is PlaybackState.Error -> Column(
+                Modifier.padding(24.dp).glass(Chrome.Card, strong = true).padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    stringResource(R.string.playback_error, s.error.message()), color = Chrome.OnGlass,
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                )
+                FocusSurface(
+                    onClick = onRetry, shape = Chrome.Pill, container = Color.White, modifier = Modifier.padding(top = 16.dp),
+                    contentDescription = stringResource(DR.string.ds_retry),
+                ) {
+                    Text(
+                        stringResource(DR.string.ds_retry), color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            else -> Unit
         }
-        is PlaybackState.Error -> Column(
-            Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(stringResource(R.string.playback_error, state.error.message()), color = Color.White)
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(DR.string.ds_retry)) }
-        }
-        else -> Unit
     }
 }
 
+/** Channel number being typed (remote / keypad), large and centred; fades in and out. */
 @Composable
 fun BoxScope.CenterHint(text: String?) {
-    if (text.isNullOrEmpty()) return
-    Box(
-        Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 24.dp, vertical = 12.dp),
-    ) { Text(text, color = Color.White, style = MaterialTheme.typography.headlineMedium) }
+    FadeSwap(text?.takeIf { it.isNotEmpty() }, Modifier.align(Alignment.Center)) { t ->
+        Text(
+            t, color = Chrome.OnGlass, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.glass(Chrome.Card, strong = true).padding(horizontal = 28.dp, vertical = 14.dp),
+        )
+    }
 }
 
 @Composable
@@ -292,11 +408,61 @@ internal fun SourceChip(source: SourceInfo?, onClick: () -> Unit) {
     if (source == null) return
     Text(
         stringResource(R.string.source_line, source.index + 1, source.count),
-        color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+        color = Chrome.OnGlass, style = MaterialTheme.typography.labelMedium, maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.16f))
+            .clip(Chrome.Pill)
+            .glass()
             .clickable(onClickLabel = stringResource(R.string.switch_source), onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .then(ChipPadding),
     )
 }
+
+/**
+ * True until this player has drawn its first picture (opening a channel), so the black wait shows the channel's logo
+ * and "正在连接" instead. Zapping keeps the last frame, so only the very first picture counts.
+ */
+@Composable
+fun rememberConnecting(player: androidx.media3.common.Player?): Boolean {
+    var connecting by androidx.compose.runtime.remember(player) {
+        androidx.compose.runtime.mutableStateOf(
+            player != null && player.videoSize == androidx.media3.common.VideoSize.UNKNOWN &&
+                player.playbackState != androidx.media3.common.Player.STATE_READY,
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(player) {
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { connecting = false }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_READY) connecting = false
+            }
+        }
+        player?.addListener(l)
+        onDispose { player?.removeListener(l) }
+    }
+    return connecting
+}
+
+/** Logo, spinner and "正在连接…" over the black video while a channel opens; dissolves as the first picture lands. */
+@Composable
+fun BoxScope.ConnectingPoster(channel: ChannelEntity?, compact: Boolean = false, visible: Boolean = true) {
+    AnimatedVisibility(
+        visible,
+        enter = fadeIn(SdMotion.enter()),
+        // Slower than a usual exit: the first frame appears underneath and the poster dissolves into it.
+        exit = fadeOut(SdMotion.exit(SdMotion.MEDIUM_MS)),
+        modifier = Modifier.align(Alignment.Center),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            channel?.let { ChannelLogo(it.logoUrl, it.name, if (compact) LogoSize.Header else LogoSize.Hero) }
+            Row(Modifier.padding(top = 12.dp).glass().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                Text(
+                    stringResource(R.string.connecting), color = Chrome.OnGlassMuted, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+private const val SPINNER_DELAY_MS = 450L

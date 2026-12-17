@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.designsystem.ChannelLogo
+import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.ClockText
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
@@ -134,7 +135,7 @@ private fun Hero(
     val now by rememberNow()
     Column(Modifier.padding(start = 56.dp, top = 40.dp, end = 32.dp).widthIn(max = 560.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ChannelLogo(c.logoUrl, c.name, 44.dp, corner = 10.dp)
+            ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
             Text(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
             LiveBadge(small = true)
         }

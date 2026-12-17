@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.streamdeck.player.feature.channels
 
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,7 +100,9 @@ fun ChannelsScreen(
     val recent by vm.recent.collectAsStateWithLifecycle()
     val p = SdTheme.palette
 
-    Column(Modifier.fillMaxSize().background(p.background).windowInsetsPadding(WindowInsets.statusBars)) {
+    // Status-bar height reserved even while the bars are hidden (coming back from the fullscreen player), so the
+    // title never slides under the clock and the page doesn't jump when the bars reappear.
+    Column(Modifier.fillMaxSize().background(p.background).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
         val list = playlists
         when {
             list == null -> LoadingState()
@@ -111,7 +116,7 @@ fun ChannelsScreen(
                 val searching = query.isNotBlank()
                 LazyVerticalGrid(
                     columns = if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding + com.streamdeck.player.core.designsystem.LocalMiniPlayerInset.current),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     full("brand") { BrandHeader(active?.name, counts.total, list.map { it.id to it.name }, vm, onManagePlaylists, onAddPlaylist) }
@@ -188,7 +193,7 @@ private fun BrandHeader(
     val p = SdTheme.palette
     var menu by remember { mutableStateOf(false) }
     val activeId by vm.activeId.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = p.textPrimary)) { append(stringResource(R.string.brand_stream)) }

@@ -7,6 +7,7 @@
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="reconnecting">Reconnecting… (%1$d/%2$d)</string>
+    <string name="connecting">Connecting…</string>
     <string name="playback_error">Playback failed: %1$s</string>
     <string name="err_http">server returned HTTP %1$d</string>
     <string name="err_http_with_reason">server returned HTTP %1$d: %2$s</string>
@@ -19,7 +20,7 @@
     <string name="hint_brightness">Brightness %1$d%%</string>
     <string name="hint_volume">Volume %1$d%%</string>
     <string name="hint_seek">Seek %1$s</string>
-    <string name="hint_seek_seconds">%1$s%2$ds</string>
+    <string name="gesture_seek_seconds">%1$d seconds</string>
     <string name="hint_speed">2× speed</string>
     <string name="hint_zoom_fill">Zoom to fill</string>
     <string name="hint_zoom_fit">Fit to screen</string>
@@ -89,4 +90,24 @@
     <string name="err_audio">audio output failed to initialise</string>
     <string name="err_behind_live">fell behind the live window, try again</string>
     <string name="err_unknown">unknown playback error</string>
+    <string name="sheet_more">More</string>
+    <string name="quality_auto_value">Auto (%1$s)</string>
+    <string name="mini_close">Close player</string>
+    <string name="epg_fix_action">Update guide</string>
+    <string name="epg_fix_running">Updating guide… %1$d programmes read</string>
+    <string name="epg_fix_done">Guide updated: %1$d programmes.</string>
+    <string name="epg_fix_failed">Guide update failed: %1$s</string>
+    <string name="epg_status_no_source">This playlist has no guide (EPG) URL.</string>
+    <string name="epg_status_not_loaded">The guide hasn\'t been downloaded yet.</string>
+    <string name="epg_status_not_matched">This channel wasn\'t found in the guide.</string>
+    <string name="epg_status_no_programmes">The guide has this channel but no programmes in range.</string>
+    <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
+    <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
+    <string name="mini_expand">Open player</string>
+    <string name="mini_previous">Previous channel</string>
+    <string name="mini_next">Next channel</string>
+    <string name="sub_size">Size</string>
+    <string name="sub_color">Colour</string>
+    <string name="sub_background">Background</string>
+    <string name="sub_preview">Subtitles will look like this</string>
 </resources>

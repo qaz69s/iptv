@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamdeck.player.core.data.ChannelRepository
 import com.streamdeck.player.core.data.EpgRepository
+import com.streamdeck.player.core.data.EpgStatus
 import com.streamdeck.player.core.data.LibraryRepository
 import com.streamdeck.player.core.data.ParentalRepository
 import com.streamdeck.player.core.data.ResolvedStream
@@ -33,10 +34,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -49,13 +54,21 @@ object PlayerArgs {
     const val VOD_KEY = "vodKey"
 }
 
+sealed interface EpgRefresh {
+    data object Idle : EpgRefresh
+    data class Running(val count: Int) : EpgRefresh
+    data class Done(val count: Int) : EpgRefresh
+    data class Failed(val reason: String) : EpgRefresh
+}
+
 /** Active catch-up window in real UTC ms; null = live. */
 data class CatchupWindow(val start: Long, val end: Long)
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
-    savedState: SavedStateHandle,
+    private val mini: com.streamdeck.player.core.player.MiniPlayer,
+    private val savedState: SavedStateHandle,
     private val channels: ChannelRepository,
     private val resolver: StreamResolver,
     private val library: LibraryRepository,
@@ -67,6 +80,9 @@ class PlayerViewModel @Inject constructor(
     val sleep: SleepTimer,
     val pip: PipCoordinator,
 ) : ViewModel() {
+    /** Opened by tapping the mini window: the page fades in around the video instead of a screen transition. */
+    val openedFromMini: Boolean = mini.expanding
+
     private val _channel = MutableStateFlow<ChannelEntity?>(null)
     val channel: StateFlow<ChannelEntity?> = _channel.asStateFlow()
 
@@ -79,11 +95,18 @@ class PlayerViewModel @Inject constructor(
     private val _catchup = MutableStateFlow<CatchupWindow?>(null)
     val catchup: StateFlow<CatchupWindow?> = _catchup.asStateFlow()
 
-    val isFavorite: StateFlow<Boolean> = _channel.flatMapLatest { c -> if (c == null) flowOf(false) else library.isFavorite(c) }
+    /**
+     * The derived lists only depend on these keys, so a re-import that hands us a new row for the same channel (see
+     * [ChannelRepository.track]) re-queries only what actually changed and never flashes an empty list.
+     */
+    private val channelKey = _channel.distinctUntilChangedBy { it?.let { c -> c.playlistId to c.uniqueKey } }
+    private val groupKey = _channel.distinctUntilChangedBy { it?.let { c -> c.playlistId to c.groupId } }
+
+    val isFavorite: StateFlow<Boolean> = channelKey.flatMapLatest { c -> if (c == null) flowOf(false) else library.isFavorite(c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Now/next for the overlay (spec §4.3 覆盖层). */
-    val program: StateFlow<OverlayProgram?> = _channel.flatMapLatest { c ->
+    val program: StateFlow<OverlayProgram?> = channelKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(null)
         } else {
@@ -94,7 +117,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Today's programmes of the channel (phone “节目单” tab), real time, from local midnight to next morning. */
-    val schedule: StateFlow<List<Program>> = _channel.flatMapLatest { c ->
+    val schedule: StateFlow<List<Program>> = channelKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -104,8 +127,30 @@ class PlayerViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val _epgRefresh = MutableStateFlow<EpgRefresh>(EpgRefresh.Idle)
+    /** Progress / result of a guide refresh started from the empty schedule. */
+    val epgRefresh: StateFlow<EpgRefresh> = _epgRefresh.asStateFlow()
+
+    /** Why the schedule is empty (null while it has programmes); re-checked after every refresh. */
+    val epgStatus: StateFlow<EpgStatus?> = combine(channelKey, schedule, _epgRefresh) { c, s, r -> Triple(c, s.isEmpty(), r) }
+        .mapLatest { (c, empty, r) ->
+            if (c == null || !empty || r is EpgRefresh.Running) null else runCatching { epg.status(c.playlistId, c.uniqueKey) }.getOrNull()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Downloads the guide of the playing channel's own playlist (not the “active” one the EPG tab uses). */
+    fun refreshEpg() {
+        val c = _channel.value ?: return
+        if (_epgRefresh.value is EpgRefresh.Running) return
+        viewModelScope.launch {
+            _epgRefresh.value = EpgRefresh.Running(0)
+            _epgRefresh.value = runCatching { epg.refresh(c.playlistId) { n -> _epgRefresh.value = EpgRefresh.Running(n) } }
+                .fold({ EpgRefresh.Done(it) }, { EpgRefresh.Failed(it.message ?: it.javaClass.simpleName) })
+        }
+    }
+
     /** Channels of the current group with now/next (TV zapping list, phone “同组频道”). Hidden while locked. */
-    val groupItems: StateFlow<List<ChannelListItem>> = _channel.flatMapLatest { c ->
+    val groupItems: StateFlow<List<ChannelListItem>> = groupKey.flatMapLatest { c ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -129,7 +174,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Channels of the browsed group (or favourites) with now/next. */
-    val browseItems: StateFlow<List<ChannelListItem>> = combine(_channel, _browseGroup, ::Pair).flatMapLatest { (c, g) ->
+    val browseItems: StateFlow<List<ChannelListItem>> = combine(groupKey, _browseGroup, ::Pair).flatMapLatest { (c, g) ->
         if (c == null) {
             flowOf(emptyList())
         } else {
@@ -185,6 +230,23 @@ class PlayerViewModel @Inject constructor(
     private var liveChannel: ChannelEntity? = null
 
     init {
+        // Keep the playing channel's row current: a background playlist refresh replaces every row (new id / groupId,
+        // sometimes a new uniqueKey), and the group list / schedule queried with the stale ids came back empty.
+        viewModelScope.launch {
+            _channel.filterNotNull().distinctUntilChangedBy { it.id }.collectLatest { c ->
+                channels.track(c).collect { updated -> if (_channel.value?.id == c.id) onRowReplaced(c, updated) }
+            }
+        }
+        // Previous / next buttons of the system PiP window (live channels only).
+        viewModelScope.launch {
+            pip.actions.collect { a ->
+                if (_vodTitle.value != null || _catchup.value != null) return@collect
+                when (a) {
+                    com.streamdeck.player.core.player.PipAction.PREVIOUS -> previous()
+                    com.streamdeck.player.core.player.PipAction.NEXT -> next()
+                }
+            }
+        }
         viewModelScope.launch {
             controller.readySource.collect { r ->
                 val c = liveChannel ?: return@collect
@@ -194,11 +256,27 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun onRowReplaced(old: ChannelEntity, updated: ChannelEntity) {
+        if (liveChannel?.id == old.id) liveChannel = updated
+        _channel.value = updated
+        rememberChannel(updated)
+    }
+
+    /** Persists what is playing so a recreated screen (or a process restored after death) resumes this channel. */
+    private fun rememberChannel(c: ChannelEntity) {
+        savedState[ARG_CHANNEL_ID] = c.id
+        savedState[KEY_PLAYLIST_ID] = c.playlistId
+        savedState[KEY_UNIQUE_KEY] = c.uniqueKey
+    }
+
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
         _channel.value = c
         _catchup.value = null
+        rememberChannel(c)
+        savedState.remove<Long>(PlayerArgs.CATCHUP_START)
+        savedState.remove<Long>(PlayerArgs.CATCHUP_END)
         val stream = resolver.resolve(c)
         val pref = settingsRepo.preferredLine(c.playlistId, c.uniqueKey)
         // A remembered line from the remote list needs that list first (cached after the first fetch).
@@ -222,6 +300,26 @@ class PlayerViewModel @Inject constructor(
         library.recordWatch(c)
     }
 
+    /** Takes over the live stream the mini bar kept playing, without opening it again. */
+    private suspend fun adoptLive(c: ChannelEntity) {
+        _channel.value = c
+        _catchup.value = null
+        rememberChannel(c)
+        livePrimary = resolver.resolve(c).url
+        liveChannel = c
+    }
+
+    /**
+     * Shrinks the player into the mini bar (phone portrait, live only): the screen then closes but [onCleared] leaves
+     * playback running. False when there is nothing to keep playing.
+     */
+    fun minimize(fromX: Float = Float.NaN, fromY: Float = Float.NaN, fromWidth: Float = Float.NaN): Boolean {
+        val c = _channel.value ?: return false
+        if (_vodTitle.value != null || _catchup.value != null || controller.playerFlow.value == null) return false
+        mini.minimize(com.streamdeck.player.core.player.MiniPlayer.Info(c.id, c.name, program.value?.title, c.logoUrl, fromX, fromY, fromWidth))
+        return true
+    }
+
     private suspend fun playCatchup(c: ChannelEntity, startMs: Long, endMs: Long) {
         _channel.value = c
         val stream = runCatching { resolver.resolveCatchup(c, startMs, endMs) }.getOrElse {
@@ -229,6 +327,9 @@ class PlayerViewModel @Inject constructor(
             return
         }
         _catchup.value = CatchupWindow(startMs, endMs)
+        rememberChannel(c)
+        savedState[PlayerArgs.CATCHUP_START] = startMs
+        savedState[PlayerArgs.CATCHUP_END] = endMs
         livePrimary = null
         start(c.name, c.logoUrl, stream, live = false, startPositionMs = 0)
     }
@@ -338,6 +439,9 @@ class PlayerViewModel @Inject constructor(
 
     init {
         run {
+            // Any player screen takes playback over from the mini bar.
+            val miniChannel = mini.info.value?.channelId
+            mini.open()
             val vodKey: String? = savedState[PlayerArgs.VOD_KEY]
             if (vodKey != null) {
                 viewModelScope.launch { playVod(vodKey) }
@@ -346,11 +450,25 @@ class PlayerViewModel @Inject constructor(
             val id: Long = checkNotNull(savedState[ARG_CHANNEL_ID])
             val start: Long? = savedState[PlayerArgs.CATCHUP_START]
             val end: Long? = savedState[PlayerArgs.CATCHUP_END]
+            // Coming back from the mini bar on the same live channel: keep the running stream (no reload).
+            val resumeMini = miniChannel == id && start == null && controller.playerFlow.value != null
             viewModelScope.launch {
-                val c = channels.get(id) ?: return@launch
-                if (start != null && end != null) playCatchup(c, start, end) else playLive(c)
+                val c = restoreChannel(id) ?: return@launch
+                when {
+                    start != null && end != null -> playCatchup(c, start, end)
+                    resumeMini -> adoptLive(c)
+                    else -> playLive(c)
+                }
             }
         }
+    }
+
+    /** The channel by id, or (after a re-import changed the ids) by the playlist + key saved with it. */
+    private suspend fun restoreChannel(id: Long): ChannelEntity? {
+        channels.get(id)?.takeIf { !it.pending }?.let { return it }
+        val pid: Long = savedState[KEY_PLAYLIST_ID] ?: return null
+        val key: String = savedState[KEY_UNIQUE_KEY] ?: return null
+        return channels.byKey(pid, key)
     }
 
     override fun onCleared() {
@@ -362,13 +480,18 @@ class PlayerViewModel @Inject constructor(
             val dur = p.duration
             kotlinx.coroutines.GlobalScope.launch { vodRepo.saveProgress(key, pos, dur) }
         }
-        controller.stop()
-        sleep.cancel()
+        // Minimised: the mini bar owns playback now (its close button stops it).
+        if (mini.info.value == null) {
+            controller.stop()
+            sleep.cancel()
+        }
     }
 
     companion object {
         const val ARG_CHANNEL_ID = "channelId"
-        const val NUMBER_TIMEOUT_MS = 2_000L
+        private const val KEY_PLAYLIST_ID = "playingPlaylistId"
+        private const val KEY_UNIQUE_KEY = "playingUniqueKey"
+        const val NUMBER_TIMEOUT_MS = 1_500L
 
         /** Pseudo group id of the favourites tab in the channel list. */
         const val FAVORITES_GROUP = -1L

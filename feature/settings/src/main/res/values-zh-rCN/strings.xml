@@ -108,8 +108,12 @@
     <string name="playlist_summary">%1$s · %2$d 频道 · %3$s更新</string>
     <string name="playlists_card">播放列表</string>
     <string name="decoder_hw_short">硬解优先</string>
-    <string name="logo_shape">台标形状</string>
+    <string name="logo_shape">图标样式</string>
     <string name="logo_shape_rounded">圆角矩形</string>
     <string name="logo_shape_square">方形</string>
     <string name="logo_shape_circle">圆形</string>
+    <string name="epg_updated_count">节目单已更新：%1$d 个列表，共 %2$d 条节目。</string>
+    <string name="epg_no_guide">没有启用的列表设置了节目单（EPG）地址。</string>
+    <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
+    <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
 </resources>
