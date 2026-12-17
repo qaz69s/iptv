@@ -47,12 +47,20 @@ internal object FrameHandoff {
     fun rebind() {
         val v = current?.get() ?: return
         val p = v.player ?: return
-        val sv = v.videoSurfaceView as? SurfaceView ?: return
-        if (sv.holder.surface?.isValid == true) p.setVideoSurfaceView(sv)
+        when (val sv = v.videoSurfaceView) {
+            is android.view.TextureView -> if (sv.isAvailable) p.setVideoTextureView(sv)
+            is SurfaceView -> if (sv.holder.surface?.isValid == true) p.setVideoSurfaceView(sv)
+        }
     }
 
     /** Copies the visible picture, then runs [then] (always, also when nothing could be copied). */
     fun capture(then: () -> Unit) {
+        (current?.get()?.videoSurfaceView as? android.view.TextureView)?.let { tv ->
+            still = if (tv.isAvailable) runCatching { tv.bitmap }.getOrNull() else null
+            stamp = SystemClock.uptimeMillis()
+            then()
+            return
+        }
         val sv = current?.get()?.videoSurfaceView as? SurfaceView
         if (android.os.Build.VERSION.SDK_INT < 24 || sv == null || sv.width <= 0 || sv.height <= 0 || !sv.holder.surface.isValid) {
             still = null

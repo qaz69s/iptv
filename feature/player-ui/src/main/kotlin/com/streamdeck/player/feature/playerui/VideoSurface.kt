@@ -97,26 +97,12 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
         }
         AndroidView(
             factory = { c ->
-                PlayerView(c).apply {
+                (android.view.LayoutInflater.from(c).inflate(R.layout.sd_player_view, null, false) as PlayerView).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     // Keep the last frame while the next channel / mirror loads instead of flashing to black.
                     setKeepContentOnPlayerReset(true)
                     isFocusable = false
-                    // Android 14: a SurfaceView inside Compose can keep showing black after its surface is resized or
-                    // re-created (androidx/media#1237) — sound plays on, the picture never appears. Media3's fix for it.
-                    setEnableComposeSurfaceSyncWorkaround(true)
-                    // A surface (re)created while we own the player: bind it, so the picture never stays black.
-                    (videoSurfaceView as? android.view.SurfaceView)?.holder?.addCallback(object : android.view.SurfaceHolder.Callback {
-                        override fun surfaceCreated(h: android.view.SurfaceHolder) {
-                            if (FrameHandoff.isCurrent(this@apply)) post { FrameHandoff.rebind() }
-                        }
-                        override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
-                            // Redraw once the new size is in, so the window shows the surface (not the old hole).
-                            post { invalidate(); videoSurfaceView?.invalidate() }
-                        }
-                        override fun surfaceDestroyed(h: android.view.SurfaceHolder) = Unit
-                    })
                 }
             },
             update = { v ->
