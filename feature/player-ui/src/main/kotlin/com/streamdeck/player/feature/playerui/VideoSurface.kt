@@ -44,12 +44,16 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
     var videoSize by remember { mutableStateOf(player?.videoSize ?: VideoSize.UNKNOWN) }
     // The picture of the view that showed the player just before us, kept on top until our surface has a frame.
     var still by remember { mutableStateOf(FrameHandoff.take()) }
+    // HDR / Dolby Vision needs a SurfaceView to reach the display in HDR; everything else uses a TextureView.
+    var hdr by remember { mutableStateOf(player?.currentTracks?.isHdrVideo() == true) }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onRenderedFirstFrame() { still = null }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { hdr = tracks.isHdrVideo() }
         }
         player?.addListener(l)
+        hdr = player?.currentTracks?.isHdrVideo() == true
         videoSize = player?.videoSize ?: VideoSize.UNKNOWN
         onDispose { player?.removeListener(l) }
     }
@@ -95,9 +99,11 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             scaleX = zoom.value
             scaleY = zoom.value
         }
+        androidx.compose.runtime.key(hdr) {
         AndroidView(
             factory = { c ->
-                (android.view.LayoutInflater.from(c).inflate(R.layout.sd_player_view, null, false) as PlayerView).apply {
+                val layout = if (hdr) R.layout.sd_player_view_hdr else R.layout.sd_player_view
+                (android.view.LayoutInflater.from(c).inflate(layout, null, false) as PlayerView).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     // Keep the last frame while the next channel / mirror loads instead of flashing to black.
@@ -131,8 +137,21 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             onRelease = { FrameHandoff.detached(it); it.player = null; FrameHandoff.rebind() },
             modifier = zoomed,
         )
+        }
         still?.let { b ->
             Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = zoomed)
+        }
+    }
+}
+
+/** The selected video track is HDR (PQ / HLG) or Dolby Vision. */
+private fun androidx.media3.common.Tracks.isHdrVideo(): Boolean = groups.any { g ->
+    g.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && (0 until g.length).any { i ->
+        g.isTrackSelected(i) && g.getTrackFormat(i).let { f ->
+            f.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION ||
+                f.codecs?.startsWith("dvh") == true || f.codecs?.startsWith("dva") == true ||
+                f.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 ||
+                f.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG
         }
     }
 }
