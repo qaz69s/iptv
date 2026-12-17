@@ -272,6 +272,9 @@ fun VideoStage(stage: VideoStageState, player: Player?, modifier: Modifier = Mod
         layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+        // Under the pages, the whole layer is black: if the page's hole and the video are a frame apart
+        // (rotation, fullscreen, drag), the gap shows black instead of the light window background.
+        if (stage.pageShown) Box(Modifier.fillMaxSize().background(Color.Black))
         Box(
             atVideo.graphicsLayer {
                 val a = stage.active
