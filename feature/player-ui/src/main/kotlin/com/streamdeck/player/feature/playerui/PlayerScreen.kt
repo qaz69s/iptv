@@ -207,18 +207,22 @@ fun PlayerScreen(
         if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(overlayVisible) { if (!overlayVisible) tvChannels = false }
-    // One small window only: the system Picture-in-Picture. A drag down (or leaving the app) enters it; BACK / the
-    // back arrow leave the player and stop playback (no in-app mini window).
+    // Drag down: the in-app small window (styled like the system PiP window) takes over at the shrunk video's
+    // position and glides to its corner; going to the home screen turns it (or the full player) into system PiP.
+    // BACK / the back arrow leave the player and stop playback.
     var minimizeDrag by remember { mutableFloatStateOf(0f) }
     val canMinimize = !tv && !fullscreen && !inPip && vodTitle == null && catchup == null
     val leave: () -> Unit = { onBack() }
-    // Where the portrait video sits (window px).
+    // Where the portrait video sits (window px), so the mini window can start exactly where the shrunk video is.
     val videoGeometry = remember { VideoGeometry() }
-    // Drag down = system PiP (settings / close / expand, previous / play / next, rounded corners are the system
-    // window's). Where PiP isn't available the video just springs back.
     val minimizeAt: (Offset) -> Unit = { _ ->
-        vm.pip.enter?.invoke()
-        minimizeDrag = 0f
+        val g = videoGeometry
+        val s = minimizeScale(minimizeDrag, g.pageHeight)
+        val fromX = g.left + g.width * (1f - s)
+        val fromY = g.top + minimizeDrag
+        val fromW = g.width * s
+        vm.minimize(fromX = fromX, fromY = fromY, fromWidth = fromW)
+        onBack()
     }
     BackHandler {
         when {
