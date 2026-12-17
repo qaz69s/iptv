@@ -71,6 +71,13 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -245,10 +252,10 @@ fun PlayerSettingsSheet(
                         // Swallow taps so they do not reach the scrim.
                         .pointerInput(Unit) { detectTapGestures { } }
                         .then(if (landscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-                        .padding(top = 8.dp, bottom = 16.dp),
+                        .padding(top = 8.dp, bottom = 20.dp),
                 ) {
                     if (!landscape) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp, bottom = 8.dp).size(width = 40.dp, height = 4.dp).background(p.textTertiary.copy(alpha = 0.45f), CircleShape))
+                        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp).background(p.textTertiary.copy(alpha = 0.35f), CircleShape))
                     }
                     AnimatedContent(
                         targetState = page,
@@ -272,30 +279,30 @@ fun PlayerSettingsSheet(
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             when (current) {
                                 SheetPage.MAIN -> {
-                                    Text(
-                                        stringResource(R.string.player_settings), color = p.textPrimary,
-                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
-                                    )
-                                    MainPage(menus, videoLabel, aspect, sleepLeftMs, go)
+                                    PageHeader(stringResource(R.string.player_settings), null)
+                                    Group { MainPage(menus, videoLabel, aspect, sleepLeftMs, go) }
                                 }
                                 SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
                                 SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
                                 SheetPage.SUBTITLES -> {
                                     TrackPage(menus[TrackKind.TEXT], player, stringResource(R.string.subtitles), null, back)
-                                    SheetRow(null, stringResource(R.string.load_subtitle), null, chevron = false) {
-                                        picker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                                    Group {
+                                        SheetRow(Icons.Default.FileOpen, stringResource(R.string.load_subtitle), null, chevron = false) {
+                                            picker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                                        }
+                                        SheetRow(Icons.Default.FormatSize, stringResource(R.string.subtitle_style), null, chevron = true) { go(SheetPage.SUB_STYLE) }
                                     }
-                                    SheetRow(null, stringResource(R.string.subtitle_style), null, chevron = true) { go(SheetPage.SUB_STYLE) }
                                 }
                                 SheetPage.MORE -> {
                                     PageHeader(stringResource(R.string.sheet_more), back)
-                                    SheetRow(Icons.Default.AspectRatio, stringResource(R.string.aspect), stringResource(aspect.labelRes()), chevron = true) { go(SheetPage.ASPECT) }
-                                    SheetRow(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), sleepValue(sleepLeftMs), chevron = true) { go(SheetPage.SLEEP) }
+                                    Group {
+                                        SheetRow(Icons.Default.AspectRatio, stringResource(R.string.aspect), stringResource(aspect.labelRes()), chevron = true) { go(SheetPage.ASPECT) }
+                                        SheetRow(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), sleepValue(sleepLeftMs), chevron = true) { go(SheetPage.SLEEP) }
+                                    }
                                 }
                                 SheetPage.ASPECT -> {
                                     PageHeader(stringResource(R.string.aspect), back)
-                                    AspectMode.entries.forEach { mode -> Choice(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } }
+                                    Group { AspectMode.entries.forEach { mode -> Choice(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } } }
                                 }
                                 SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
                                 SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
@@ -338,6 +345,7 @@ private fun TrackPage(menu: TrackMenu?, player: Player?, title: String, autoDeta
         EmptyNote()
         return
     }
+
     val isText = menu.kind == TrackKind.TEXT
     val autoLabel = if (isText) {
         stringResource(R.string.subtitles_off)
@@ -345,118 +353,225 @@ private fun TrackPage(menu: TrackMenu?, player: Player?, title: String, autoDeta
         autoDetail?.let { stringResource(R.string.quality_auto_value, it) } ?: stringResource(R.string.track_auto)
     }
     val autoSelected = if (isText) menu.isDisabled || menu.options.none { it.selected } else menu.isAuto
-    Choice(autoLabel, autoSelected) { if (isText) TrackOptions.disable(pl, menu.kind) else TrackOptions.auto(pl, menu.kind) }
-    if (menu.options.isEmpty()) EmptyNote()
-    val options = if (menu.kind == TrackKind.VIDEO) menu.options.sortedByDescending { it.format.height } else menu.options
-    options.forEachIndexed { i, opt ->
-        val label = TrackOptions.label(opt.format).ifBlank { stringResource(R.string.track_n, i + 1) }
-        Choice(label, opt.selected && !autoSelected) { TrackOptions.select(pl, opt) }
+    Group {
+        Choice(autoLabel, autoSelected) { if (isText) TrackOptions.disable(pl, menu.kind) else TrackOptions.auto(pl, menu.kind) }
+        val options = if (menu.kind == TrackKind.VIDEO) menu.options.sortedByDescending { it.format.height } else menu.options
+        options.forEachIndexed { i, opt ->
+            val label = TrackOptions.label(opt.format).ifBlank { stringResource(R.string.track_n, i + 1) }
+            Choice(label, opt.selected && !autoSelected) { TrackOptions.select(pl, opt) }
+        }
     }
+    if (menu.options.isEmpty()) EmptyNote()
 }
 
 @Composable
 private fun SleepPage(sleepLeftMs: Long?, back: () -> Unit, onSleep: (Int?) -> Unit) {
     val p = SdTheme.palette
     PageHeader(sleepLeftMs?.let { stringResource(R.string.sleep_remaining, formatDuration(it)) } ?: stringResource(R.string.sleep_timer), back)
-    Choice(stringResource(R.string.sleep_off), sleepLeftMs == null) { onSleep(null) }
-    SHEET_SLEEP_PRESETS.forEach { m -> Choice(stringResource(R.string.minutes, m), false) { onSleep(m) } }
+    Group {
+        Choice(stringResource(R.string.sleep_off), sleepLeftMs == null) { onSleep(null) }
+        SHEET_SLEEP_PRESETS.forEach { m -> Choice(stringResource(R.string.minutes, m), false) { onSleep(m) } }
+    }
     var custom by remember { mutableStateOf("") }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).background(p.cardHigh, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
+    val ready = (custom.toIntOrNull() ?: 0) > 0
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN, vertical = 10.dp).height(CONTROL_HEIGHT)
+            .clip(GROUP_SHAPE).background(p.cardHigh.copy(alpha = GROUP_ALPHA)).padding(start = 16.dp, end = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Timer, null, tint = p.textTertiary, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
             if (custom.isEmpty()) Text(stringResource(R.string.sleep_custom), color = p.textTertiary, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
                 custom, { v -> custom = v.filter(Char::isDigit).take(3) }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary), cursorBrush = SolidColor(p.accent),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.textPrimary), cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
             )
         }
-        Text(
-            stringResource(R.string.sleep_start), color = p.onAccent, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(10.dp)).background(p.accent)
-                .clickable { custom.toIntOrNull()?.takeIf { it > 0 }?.let(onSleep) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+        Box(
+            Modifier.height(CONTROL_HEIGHT - 10.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (ready) p.accent else p.textTertiary.copy(alpha = 0.18f))
+                .clickable(enabled = ready) { custom.toIntOrNull()?.takeIf { it > 0 }?.let(onSleep) }
+                .padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.sleep_start), color = if (ready) p.onAccent else p.textTertiary,
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
 @Composable
 private fun SubStylePage(style: SubtitleStyle, onStyle: (SubtitleStyle) -> Unit, back: () -> Unit) {
     PageHeader(stringResource(R.string.subtitle_style), back)
-    PillRow(SHEET_SUB_SCALES.map { "${(it * 100).toInt()}%" }, SHEET_SUB_SCALES.indexOf(style.scale)) { onStyle(style.copy(scale = SHEET_SUB_SCALES[it])) }
-    PillRow(SHEET_COLOR_NAMES.map { stringResource(it) }, SHEET_SUB_COLORS.indexOf(style.textColor)) { onStyle(style.copy(textColor = SHEET_SUB_COLORS[it])) }
-    PillRow(SHEET_BG_NAMES.map { stringResource(it) }, SHEET_SUB_BACKGROUNDS.indexOf(style.backgroundColor)) {
+    SubPreview(style)
+    SectionLabel(stringResource(R.string.sub_size))
+    Segmented(SHEET_SUB_SCALES.map { "${(it * 100).toInt()}%" }, SHEET_SUB_SCALES.indexOf(style.scale)) { onStyle(style.copy(scale = SHEET_SUB_SCALES[it])) }
+    SectionLabel(stringResource(R.string.sub_color))
+    Segmented(
+        SHEET_COLOR_NAMES.map { stringResource(it) }, SHEET_SUB_COLORS.indexOf(style.textColor),
+        dots = SHEET_SUB_COLORS.map { Color(it) },
+    ) { onStyle(style.copy(textColor = SHEET_SUB_COLORS[it])) }
+    SectionLabel(stringResource(R.string.sub_background))
+    Segmented(SHEET_BG_NAMES.map { stringResource(it) }, SHEET_SUB_BACKGROUNDS.indexOf(style.backgroundColor)) {
         onStyle(style.copy(backgroundColor = SHEET_SUB_BACKGROUNDS[it]))
     }
 }
 
+/** A sample line drawn the way subtitles will look, over a dark frame. */
 @Composable
-private fun PillRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
-    val p = SdTheme.palette
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, label ->
-            val on = i == selected
-            Text(
-                label, color = if (on) p.onAccent else p.textPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) p.accent else p.cardHigh)
-                    .sheetClickable { onPick(i) }.padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
+private fun SubPreview(style: SubtitleStyle) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN, vertical = 6.dp).height(72.dp).clip(GROUP_SHAPE)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A3F4B), Color(0xFF15171C)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(R.string.sub_preview), color = Color(style.textColor),
+            fontSize = (15f * style.scale.coerceAtMost(1.6f)).sp, maxLines = 1,
+            modifier = Modifier.background(Color(style.backgroundColor), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 
 @Composable
-private fun PageHeader(title: String, back: () -> Unit) {
+private fun SectionLabel(text: String) {
+    Text(
+        text, color = SdTheme.palette.textTertiary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = GROUP_MARGIN + 6.dp, end = GROUP_MARGIN, top = 14.dp, bottom = 6.dp),
+    )
+}
+
+/** iOS-style segmented control: one rounded track, the selected segment a raised accent pill that slides between options. */
+@Composable
+private fun Segmented(labels: List<String>, selected: Int, dots: List<Color>? = null, onPick: (Int) -> Unit) {
     val p = SdTheme.palette
-    Row(
-        Modifier.fillMaxWidth().focusRequester(LocalFirstFocus.current).sheetClickable(back).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN).height(CONTROL_HEIGHT)
+            .clip(GROUP_SHAPE).background(p.cardHigh.copy(alpha = GROUP_ALPHA)).padding(4.dp),
     ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(com.streamdeck.player.core.designsystem.R.string.ds_back), tint = p.textPrimary, modifier = Modifier.size(22.dp))
-        Text(title, color = p.textPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 14.dp))
+        val segW = maxWidth / labels.size
+        val x by androidx.compose.animation.core.animateDpAsState(segW * selected.coerceAtLeast(0), SdMotion.spatial(), label = "seg")
+        if (selected >= 0) {
+            Box(
+                Modifier.offset(x = x).width(segW).fillMaxHeight().shadow(2.dp, RoundedCornerShape(12.dp))
+                    .background(p.accent, RoundedCornerShape(12.dp)),
+            )
+        }
+        Row(Modifier.fillMaxSize()) {
+            labels.forEachIndexed { i, label ->
+                val on = i == selected
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).sheetClickable { onPick(i) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dots?.getOrNull(i)?.let { c ->
+                        Box(
+                            Modifier.padding(end = 6.dp).size(10.dp).clip(CircleShape).background(c)
+                                .border(1.dp, if (on) p.onAccent.copy(alpha = 0.6f) else p.stroke, CircleShape),
+                        )
+                    }
+                    Text(
+                        label, color = if (on) p.onAccent else p.textSecondary, maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
     }
-    Box(Modifier.padding(bottom = 4.dp).fillMaxWidth().height(1.dp).background(p.stroke))
+}
+
+/** Page title, centred, with a round back button on the left (none on the first page). */
+@Composable
+private fun PageHeader(title: String, back: (() -> Unit)?) {
+    val p = SdTheme.palette
+    Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
+        if (back != null) {
+            Box(
+                Modifier.align(Alignment.CenterStart).size(36.dp).focusRequester(LocalFirstFocus.current).clip(CircleShape)
+                    .background(p.cardHigh.copy(alpha = GROUP_ALPHA)).sheetClickable(back),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack, stringResource(com.streamdeck.player.core.designsystem.R.string.ds_back),
+                    tint = p.textPrimary, modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Text(
+            title, color = p.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 52.dp),
+        )
+    }
+}
+
+/** Rounded inset card holding a page's rows (iOS / One UI grouped list). */
+@Composable
+private fun Group(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN, vertical = 6.dp).clip(GROUP_SHAPE)
+            .background(SdTheme.palette.cardHigh.copy(alpha = GROUP_ALPHA)).padding(vertical = 4.dp),
+    ) { content() }
 }
 
 @Composable
 private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron: Boolean, first: Boolean = false, onClick: () -> Unit) {
     val p = SdTheme.palette
     Row(
-        Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(LocalFirstFocus.current) else Modifier)
-            .sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp))
+            .then(if (first) Modifier.focusRequester(LocalFirstFocus.current) else Modifier)
+            .sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = p.textSecondary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(18.dp))
+            Box(
+                Modifier.size(34.dp).background(p.accent.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = p.accent, modifier = Modifier.size(19.dp)) }
+            Spacer(Modifier.width(14.dp))
         }
-        Text(title, color = p.textPrimary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+        Text(
+            title, color = p.textPrimary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
         if (!value.isNullOrEmpty()) {
             Text(
-                value, color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp).widthIn(max = 180.dp),
+                value, color = p.textTertiary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp).widthIn(max = 170.dp),
             )
         }
-        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.textSecondary, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.textTertiary, modifier = Modifier.padding(start = 2.dp).size(20.dp))
     }
 }
 
+/** Option row: the picked one gets a soft accent fill, accent text and a filled check badge on the right. */
 @Composable
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = SdTheme.palette
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (selected) p.accent.copy(alpha = 0.12f) else Color.Transparent, SdMotion.spec(), label = "choice",
+    )
     Row(
-        Modifier.fillMaxWidth().sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp)).background(fill)
+            .sheetClickable(onClick).heightIn(min = ROW_HEIGHT - 4.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(22.dp)) {
-            if (selected) Icon(Icons.Default.Check, null, tint = p.accent, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(16.dp))
         Text(
-            label, color = if (selected) p.textPrimary else p.textSecondary, style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            label, color = if (selected) p.accent else p.textPrimary, style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
+        Box(
+            Modifier.size(22.dp).clip(CircleShape)
+                .then(if (selected) Modifier.background(p.accent) else Modifier.border(1.5.dp, p.textTertiary.copy(alpha = 0.45f), CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(Icons.Default.Check, null, tint = p.onAccent, modifier = Modifier.size(15.dp))
+        }
     }
 }
 
@@ -464,7 +579,8 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun EmptyNote() {
     Text(
         stringResource(R.string.no_tracks), color = SdTheme.palette.textTertiary, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 54.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN, vertical = 12.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
 }
 
@@ -493,6 +609,12 @@ private fun Modifier.sheetClickable(onClick: () -> Unit): Modifier {
 
 /** Comfortable touch rows (Material list item height). */
 private val ROW_HEIGHT = 56.dp
+
+/** Shared look of every page: inset rounded groups on a slightly tinted surface. */
+private val GROUP_MARGIN = 16.dp
+private val GROUP_SHAPE = RoundedCornerShape(18.dp)
+private const val GROUP_ALPHA = 0.7f
+private val CONTROL_HEIGHT = 48.dp
 
 /** A downward flick faster than this (px/s) closes the sheet. */
 private const val CLOSE_FLING_VELOCITY = 1_800f
