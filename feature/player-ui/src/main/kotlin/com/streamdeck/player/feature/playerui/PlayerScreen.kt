@@ -346,7 +346,8 @@ fun PlayerScreen(
             onFullscreenDragEnd = { commit -> if (!commit) transition.springBack() },
             onZoom = if (fullscreen) ({ fill -> vm.setAspect(if (fill) AspectMode.FILL else AspectMode.FIT) }) else null,
             onHeldFeedback = feedback::hold,
-            onMinimize = if (canMinimize) ({ at -> minimizeLatest(at) }) else null,
+            // Drag down in portrait no longer shrinks the player (user choice); only up ⇄ full screen.
+            onMinimize = null,
             onMinimizeDrag = { minimizeDrag = it },
         )
     }

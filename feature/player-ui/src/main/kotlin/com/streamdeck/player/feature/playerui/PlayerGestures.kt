@@ -278,7 +278,9 @@ fun Modifier.playerGestures(
                             }
                             DragMode.FULLSCREEN -> {
                                 tracker.addPosition(change.uptimeMillis, change.position)
-                                val past = abs(total.y) > swipeDistance
+                                // Tick only in a direction that does something: up in portrait, down in landscape.
+                                val past = (if (landscape) total.y else -total.y) > swipeDistance ||
+                                    (!landscape && !expanded && onMinimize != null && total.y > swipeDistance)
                                 if (past != pastCommit) {
                                     pastCommit = past
                                     if (past) activity.haptic(HapticFeedbackConstants.CLOCK_TICK)
