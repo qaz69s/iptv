@@ -24,6 +24,8 @@ class MiniPlayer @Inject constructor() {
         val fromX: Float = Float.NaN,
         val fromY: Float = Float.NaN,
         val fromWidth: Float = Float.NaN,
+        /** One per minimise: switching channel from the window keeps it, so the window stays where it is. */
+        val session: Long = System.nanoTime(),
     )
 
     /**
@@ -51,6 +53,12 @@ class MiniPlayer @Inject constructor() {
     }
 
     fun minimize(info: Info) = set(info, null)
+
+    /** Previous / next from the mini window: same window session, another channel. */
+    fun replaceChannel(channelId: Long, title: String, subtitle: String?, logoUrl: String?) {
+        val i = _info.value ?: return
+        set(i.copy(channelId = channelId, title = title, subtitle = subtitle, logoUrl = logoUrl), _window.value.handoff)
+    }
 
     /** The player screen opens: the window leaves, but if it is growing into the player it lingers as the handoff. */
     fun open() {

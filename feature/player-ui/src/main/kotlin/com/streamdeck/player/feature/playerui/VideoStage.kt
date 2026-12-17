@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +22,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -109,6 +109,9 @@ internal class VideoSlotState {
     var style by mutableStateOf(SubtitleStyle())
     var alpha: () -> Float = { 1f }
     var elevation: () -> Float = { 0f }
+
+    /** Corner radius of the picture in root px (the floating mini window); 0 = square. */
+    var corner: () -> Float = { 0f }
 }
 
 /** Provided by the phone shell; null (TV) = each screen keeps its own [VideoSurface]. */
@@ -130,6 +133,8 @@ fun VideoSlot(
     alpha: () -> Float = { 1f },
     /** Shadow under the picture in px (the floating mini window). */
     elevation: () -> Float = { 0f },
+    /** Corner radius of the picture in px (the floating mini window). */
+    corner: () -> Float = { 0f },
 ) {
     val stage = LocalVideoStage.current
     if (stage == null) {
@@ -141,6 +146,7 @@ fun VideoSlot(
     state.style = style
     state.alpha = alpha
     state.elevation = elevation
+    state.corner = corner
     val holder = if (page) stage.page else stage.mini
     DisposableEffect(holder) {
         holder.slot = state
@@ -280,9 +286,16 @@ fun VideoStage(stage: VideoStageState, player: Player?, modifier: Modifier = Mod
                 val a = stage.active
                 shadowElevation = a?.elevation?.invoke() ?: 0f
                 alpha = a?.alpha?.invoke() ?: 1f
+                shape = RoundedCornerShape(a?.corner?.invoke()?.coerceAtLeast(0f) ?: 0f)
+                clip = true
             }.background(Color.Black),
         )
-        Box(atVideo.clipToBounds()) {
+        Box(
+            atVideo.graphicsLayer {
+                shape = RoundedCornerShape(stage.active?.corner?.invoke()?.coerceAtLeast(0f) ?: 0f)
+                clip = true
+            },
+        ) {
             AndroidView(
                 factory = { c ->
                     (android.view.LayoutInflater.from(c).inflate(R.layout.sd_player_view, null, false) as PlayerView).apply {
@@ -327,6 +340,11 @@ fun VideoStage(stage: VideoStageState, player: Player?, modifier: Modifier = Mod
             )
         }
     }
+    // Rounded corners of the mini window: a SurfaceView ignores Compose clipping (it is its own layer), but since
+    // Android 12 it follows its own rounded outline, so the corner radius is pushed onto the view as an outline.
+    LaunchedEffect(stage) {
+        snapshotFlow { stage.active?.corner?.invoke()?.coerceAtLeast(0f) ?: 0f }.collect { r -> FrameHandoff.currentSurface()?.let { roundSurface(it, r) } }
+    }
     // The picture fades with the mini window as it is dismissed (SurfaceView alpha needs Android 10+).
     LaunchedEffect(stage) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -356,3 +374,22 @@ private fun Modifier.videoFit(aspect: AspectMode, videoSize: () -> VideoSize, zo
 }
 
 private const val OFFSCREEN_GAP = 64
+
+/** Clips [v] (the SurfaceView) to a rounded rectangle of radius [r] px; 0 removes the clip. */
+private fun roundSurface(v: android.view.View, r: Float) {
+    val current = v.getTag(R.id.sd_corner_radius) as? Float ?: 0f
+    if (current == r) return
+    v.setTag(R.id.sd_corner_radius, r)
+    if (r <= 0f) {
+        v.clipToOutline = false
+        v.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        return
+    }
+    v.outlineProvider = object : android.view.ViewOutlineProvider() {
+        override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, r)
+        }
+    }
+    v.clipToOutline = true
+    v.invalidateOutline()
+}

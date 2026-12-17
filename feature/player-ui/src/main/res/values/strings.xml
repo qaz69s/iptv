@@ -104,4 +104,6 @@
     <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
     <string name="mini_expand">Open player</string>
+    <string name="mini_previous">Previous channel</string>
+    <string name="mini_next">Next channel</string>
 </resources>

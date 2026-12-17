@@ -74,7 +74,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -106,6 +111,11 @@ fun MiniPlayerBar(
     onWindowBounds: (android.graphics.Rect) -> Unit = {},
     /** Set when the system PiP window was expanded: grow back into the player as if the window had been tapped. */
     pipExpand: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null,
+    /** Top left of the controls (system PiP settings button). */
+    onSettings: () -> Unit = {},
+    /** Bottom row: previous / next channel. */
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     val boundsCb by rememberUpdatedState(onWindowBounds)
     val handedOverCb by rememberUpdatedState(onHandedOver)
@@ -142,14 +152,16 @@ fun MiniPlayerBar(
         }
         // Starts exactly where the shrunk video was (no jump), then glides to the nearest corner; bottom right otherwise.
         val handedOver = !info.fromX.isNaN() && !info.fromWidth.isNaN() && info.fromWidth > 0f
-        val pos = remember(info) { Animatable(Offset(maxX(curW), maxY(curW)), Offset.VectorConverter) }
+        val pos = remember(info.session) { Animatable(Offset(maxX(curW), maxY(curW)), Offset.VectorConverter) }
         // Drawn width while growing out of / back into the player (a GPU scale over the laid-out window).
-        val width = remember(info) { Animatable(curW) }
-        var expanding by remember(info) { mutableStateOf(false) }
+        val width = remember(info.session) { Animatable(curW) }
+        var expanding by remember(info.session) { mutableStateOf(false) }
         // Not drawn until it is placed where the video was (otherwise one frame flashes in the bottom-right corner).
-        var placed by remember(info) { mutableStateOf(!handedOver) }
-        var controls by remember(info) { mutableStateOf(false) }
-        LaunchedEffect(info, origin) {
+        var placed by remember(info.session) { mutableStateOf(!handedOver) }
+        var controls by remember(info.session) { mutableStateOf(false) }
+        // Bumped by a control press so the menu stays up a little longer (system PiP behaviour).
+        var pokeControls by remember(info.session) { androidx.compose.runtime.mutableIntStateOf(0) }
+        LaunchedEffect(info.session, origin) {
             if (handedOver && origin != Offset.Zero) {
                 pos.snapTo(Offset(info.fromX - origin.x, info.fromY - origin.y))
                 width.snapTo(info.fromWidth)
@@ -166,7 +178,7 @@ fun MiniPlayerBar(
             }
         }
         // Controls fade out on their own after a few seconds while playing (system PiP behaviour).
-        LaunchedEffect(controls, playing) {
+        LaunchedEffect(controls, playing, pokeControls) {
             if (controls && playing) { delay(CONTROLS_TIMEOUT_MS); controls = false }
         }
         val grow: () -> Unit = {
@@ -195,7 +207,7 @@ fun MiniPlayerBar(
             }
         }
         // Position while a finger drags the window (null otherwise); the animated position takes over on release.
-        var live by remember(info) { mutableStateOf<Offset?>(null) }
+        var live by remember(info.session) { mutableStateOf<Offset?>(null) }
         // Double tap: toggles between the default size and a large one, keeping the window in its corner.
         val toggleSize: () -> Unit = {
             scope.launch {
@@ -215,24 +227,25 @@ fun MiniPlayerBar(
             }
         }
         // Swiped off the side: slides out and fades, then closes. Pressed: dips slightly.
-        val dismiss = remember(info) { Animatable(0f) }
-        val press = remember(info) { Animatable(0f) }
+        val dismiss = remember(info.session) { Animatable(0f) }
+        val press = remember(info.session) { Animatable(0f) }
         // Close target at the bottom centre while dragging (system PiP style): near it, the window snaps onto it.
         val view = LocalView.current
         val targetR = with(density) { TARGET_SIZE.toPx() } / 2f
         fun targetCenter() = Offset(areaW / 2f, areaH - targetR - with(density) { TARGET_LIFT.toPx() })
         fun attachPos(w: Float) = targetCenter() - Offset(w / 2f, hOf(w) / 2f)
-        var overTarget by remember(info) { mutableStateOf(false) }
+        var overTarget by remember(info.session) { mutableStateOf(false) }
         fun isOver(at: Offset, wasOver: Boolean): Boolean {
             val c = at + Offset(curW / 2f, hOf(curW) / 2f)
             val reach = targetR * (if (wasOver) MAGNET_RELEASE else MAGNET_REACH)
             return (c - targetCenter()).getDistance() < reach
         }
         // 0 = follows the finger, 1 = stuck on the close target.
-        val magnet = remember(info) { Animatable(0f) }
-        var dragging by remember(info) { mutableStateOf(false) }
-        // Square: the picture is a SurfaceView laid out under this window, which can't follow rounded corners.
-        val shape = androidx.compose.ui.graphics.RectangleShape
+        val magnet = remember(info.session) { Animatable(0f) }
+        var dragging by remember(info.session) { mutableStateOf(false) }
+        // Rounded like the system PiP window; the video stage clips the SurfaceView to the same radius.
+        val cornerPx = with(density) { CORNER.toPx() }
+        val shape = RoundedCornerShape(CORNER)
         Box(
             Modifier
                 .offset {
@@ -396,22 +409,42 @@ fun MiniPlayerBar(
                 enabled = placed,
                 alpha = { 1f - dismiss.value },
                 elevation = { if (expanding) 0f else with(density) { (10f + 6f * press.value).dp.toPx() } },
+                // Corners flatten as the window grows back into the (square) player page.
+                corner = {
+                    val grow = if (width.isRunning || expanding) (curW / width.value.coerceAtLeast(1f)).coerceIn(0f, 1f) else 1f
+                    val base = if (width.isRunning || expanding) width.value / curW else 1f
+                    val pressScale = (1f - PRESS_DIP * press.value) * (1f - SINK_SHRINK * magnet.value)
+                    cornerPx * grow * base * pressScale
+                },
             )
-            // System PiP menu: dimmed picture, expand in the middle, close top right, play / pause at the bottom.
+            // System PiP menu: dimmed picture, settings top left, close top right, expand in the middle,
+            // previous / play-pause / next along the bottom.
             AnimatedVisibility(
                 visible = controls && !expanding && !dragging,
                 enter = fadeIn(SdMotion.enter()),
                 exit = fadeOut(SdMotion.exit()),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
-                    PipIcon(Icons.Default.Fullscreen, stringResource(R.string.mini_expand), Modifier.align(Alignment.Center), big = true) { grow() }
+                Box(Modifier.fillMaxSize().clip(shape).background(Color.Black.copy(alpha = 0.45f))) {
+                    PipIcon(Icons.Default.Settings, stringResource(R.string.player_settings), Modifier.align(Alignment.TopStart)) {
+                        controls = false
+                        onSettings()
+                    }
                     PipIcon(Icons.Default.Close, stringResource(R.string.mini_close), Modifier.align(Alignment.TopEnd)) { closeCb() }
-                    PipIcon(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        stringResource(if (playing) R.string.pause else R.string.play),
-                        Modifier.align(Alignment.BottomCenter),
-                    ) { player?.let { it.playWhenReady = !it.playWhenReady } }
+                    PipIcon(Icons.Default.OpenInFull, stringResource(R.string.mini_expand), Modifier.align(Alignment.Center), big = true) { grow() }
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PipIcon(Icons.Default.SkipPrevious, stringResource(R.string.mini_previous), Modifier) { pokeControls++; onPrevious() }
+                        PipIcon(
+                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            stringResource(if (playing) R.string.pause else R.string.play),
+                            Modifier,
+                        ) { pokeControls++; player?.let { it.playWhenReady = !it.playWhenReady } }
+                        PipIcon(Icons.Default.SkipNext, stringResource(R.string.mini_next), Modifier) { pokeControls++; onNext() }
+                    }
                 }
             }
         }
@@ -464,10 +497,10 @@ private fun PipIcon(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.size(if (big) 56.dp else 40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        modifier.size(if (big) 48.dp else 36.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (big) 32.dp else 22.dp))
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (big) 28.dp else 20.dp))
     }
 }
 
@@ -519,6 +552,9 @@ private const val FLING_PROJECTION_S = 0.18f
 private const val DISMISS_REACH = 0.35f
 
 private val WINDOW_WIDTH = 192.dp
+
+/** Corner radius of the floating window (system PiP look). */
+private val CORNER = 14.dp
 private val MARGIN = 12.dp
 
 /** The window's top corners stay below the app title and search bar. */

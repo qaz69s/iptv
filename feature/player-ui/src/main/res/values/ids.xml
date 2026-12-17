@@ -2,4 +2,5 @@
 <resources>
     <!-- Tag on the video SurfaceView: the buffer size it was fixed to. -->
     <item name="sd_fixed_size" type="id" />
+    <item name="sd_corner_radius" type="id" />
 </resources>

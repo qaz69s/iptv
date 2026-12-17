@@ -143,7 +143,11 @@ class RootViewModel @Inject constructor(
     val controller: PlayerController,
     /** Whether the activity is in system Picture-in-Picture (the mini window then fills it). */
     val pip: com.streamdeck.player.core.player.PipCoordinator,
+    /** Previous / next channel from the mini window. */
+    private val zapper: com.streamdeck.player.feature.playerui.MiniZapper,
 ) : ViewModel() {
+    fun miniZap(forward: Boolean) { viewModelScope.launch { zapper.zap(forward) } }
+
     /** Channel ids requested by reminders / notifications. */
     val deepLinks: Flow<Pair<Long, Boolean>> = bus.targets.mapNotNull { t -> channels.byKey(t.playlistId, t.uniqueKey)?.let { it.id to channels.isLocked(it) } }
 
@@ -333,6 +337,9 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     onWindowBounds = { root.pip.sourceRect.value = it },
                     // Full screen on the system PiP window: the mini window springs back into the portrait player.
                     pipExpand = root.pip.expandFromPip,
+                    onSettings = { nav.switchTab(Routes.SETTINGS) },
+                    onPrevious = { root.miniZap(forward = false) },
+                    onNext = { root.miniZap(forward = true) },
                 )
             }
             }
