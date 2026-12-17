@@ -4,6 +4,10 @@
 
 package com.streamdeck.player.feature.playerui
 
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -355,7 +359,7 @@ internal val SETTINGS_GLYPH = 26.dp
 private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean, onFavorite: () -> Unit) {
     val p = SdTheme.palette
     val c = channel ?: return
-    val quality = rememberVideoLabel(player)
+    val tags = rememberStreamTags(player)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -363,15 +367,19 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
                 c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val meta = listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                // Resolution as a small tag, faded in once the first frame tells us what it is.
-                AnimatedVisibility(quality != null && !meta.contains(quality.orEmpty(), ignoreCase = true), enter = fadeIn(SdMotion.enter()) + scaleIn(SdMotion.spatialSnappy(), initialScale = 0.8f), exit = fadeOut(SdMotion.exit())) {
-                    Text(
-                        quality.orEmpty(), color = p.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 8.dp).border(1.dp, p.stroke, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
+            val meta = listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }).joinToString(" · ")
+            if (meta.isNotEmpty()) {
+                Text(meta, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+            // What the stream really is, from the playing tracks: HDR / Dolby first (highlighted), then resolution,
+            // frame rate, codec, audio and the measured bitrate. Fades in once the first frame is known.
+            AnimatedVisibility(!tags.isEmpty, enter = fadeIn(SdMotion.enter()) + expandVertically(SdMotion.spatialSnappy()), exit = fadeOut(SdMotion.exit()) + shrinkVertically(SdMotion.exit())) {
+                Row(
+                    Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tags.highlighted.forEach { StreamTag(it, highlighted = true) }
+                    tags.plain.forEach { StreamTag(it, highlighted = false) }
                 }
             }
         }
@@ -386,6 +394,21 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
             )
         }
     }
+}
+
+/** One stream fact as a small tag; HDR / Dolby get a gold fill so they read as the premium bits they are. */
+@Composable
+private fun StreamTag(text: String, highlighted: Boolean) {
+    val p = SdTheme.palette
+    val shape = RoundedCornerShape(5.dp)
+    Text(
+        text,
+        color = if (highlighted) Color(0xFF1A1300) else p.textSecondary,
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        modifier = Modifier
+            .then(if (highlighted) Modifier.background(Color(0xFFE8C46A), shape) else Modifier.border(1.dp, p.stroke, shape))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 /** Compact now-playing card: a breathing live dot, title and time left, an accent progress bar, then the slot and what is next. */
