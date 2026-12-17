@@ -309,7 +309,7 @@ private fun messageText(m: SettingsMessage): String = when (m) {
     SettingsMessage.Exported -> stringResource(R.string.backup_done)
     SettingsMessage.HistoryCleared -> stringResource(R.string.history_cleared)
     is SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated_count, m.playlists, m.programmes)
-    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, when (m.reason) { "INVALID_BACKUP" -> stringResource(R.string.backup_invalid); SettingsViewModel.NO_GUIDE -> stringResource(R.string.epg_no_guide); else -> m.reason })
+    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, when (m.reason) { "INVALID_BACKUP" -> stringResource(R.string.backup_invalid); SettingsViewModel.NO_GUIDE -> stringResource(R.string.epg_no_guide); com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist); com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html); else -> m.reason })
     is SettingsMessage.Restored -> buildString {
         append(stringResource(R.string.restore_done, m.result.playlists, m.result.favorites))
         if (m.result.needPassword.isNotEmpty()) append("\n").append(stringResource(R.string.restore_need_password, m.result.needPassword.joinToString()))

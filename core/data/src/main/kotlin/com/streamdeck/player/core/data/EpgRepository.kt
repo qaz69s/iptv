@@ -91,7 +91,8 @@ class EpgRepository @Inject constructor(
             val epgChannels = ArrayList<XmltvChannel>()
             val batch = ArrayList<ProgramEntity>(BATCH)
             var count = 0
-            open(p, url).use { input ->
+            val (stream, followed) = openGuide(p, url)
+            stream.use { input ->
                 val parser = Xml.newPullParser()
                 parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
                 parser.setInput(input, null)
@@ -114,6 +115,8 @@ class EpgRepository @Inject constructor(
                 .chunked(BATCH).forEach { epgDao.insertChannels(it) }
             if (count == 0 && epgChannels.isEmpty()) throw ImportException(PlaylistRepository.EMPTY)
             epgDao.commitImport(playlistId)
+            // The configured URL was a playlist; remember the guide it pointed at so next time goes straight there.
+            if (followed != null) playlistDao.get(playlistId)?.let { playlistDao.update(it.copy(epgUrl = followed)) }
             rematch(playlistId, epgChannels)
             onProgress(count)
             count
@@ -185,6 +188,44 @@ class EpgRepository @Inject constructor(
 
     private fun ProgramEntity.toProgram() = Program(id, epgChannelId, clock.toReal(start), clock.toReal(end), title, description, category, iconUrl)
 
+    /**
+     * Opens the guide and sniffs what actually came back. People often paste the M3U link into the EPG field: then the
+     * guide named in its `#EXTM3U url-tvg=` header is followed (returned as the second value). A web page is rejected
+     * with a clear reason instead of an XML parser error.
+     */
+    private fun openGuide(p: PlaylistEntity, configured: String): Pair<InputStream, String?> {
+        val input = open(p, configured)
+        val head = peek(input).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return when {
+            head.startsWith("#EXTM3U", ignoreCase = true) -> {
+                input.close()
+                val guide = M3U_GUIDE.find(head.lineSequence().first())?.groupValues?.get(2)
+                    ?.split(',')?.map { it.trim() }?.firstOrNull { it.isNotEmpty() && it != configured }
+                    ?: throw ImportException(EPG_IS_PLAYLIST)
+                open(p, guide) to guide
+            }
+            head.startsWith("<!doctype html", ignoreCase = true) || head.startsWith("<html", ignoreCase = true) -> {
+                input.close()
+                throw ImportException(EPG_IS_HTML)
+            }
+            else -> input to null
+        }
+    }
+
+    /** First bytes of [input] as text, leaving the stream where it was (it is always a mark-capable buffer here). */
+    private fun peek(input: InputStream): String {
+        input.mark(PEEK)
+        val buf = ByteArray(PEEK)
+        var n = 0
+        while (n < PEEK) {
+            val r = input.read(buf, n, PEEK - n)
+            if (r < 0) break
+            n += r
+        }
+        input.reset()
+        return String(buf, 0, n, Charsets.UTF_8)
+    }
+
     private fun open(p: PlaylistEntity, configured: String): InputStream {
         val url = if (configured == XtreamAccounts.XTREAM_EPG) {
             accounts.of(p)?.let(XtreamUrls::xmltv) ?: throw ImportException("missing Xtream credentials")
@@ -211,6 +252,10 @@ class EpgRepository @Inject constructor(
 
     companion object {
         const val NO_EPG = "NO_EPG"
+        const val EPG_IS_PLAYLIST = "EPG_IS_PLAYLIST"
+        const val EPG_IS_HTML = "EPG_IS_HTML"
+        private const val PEEK = 2048
+        private val M3U_GUIDE = Regex("""(url-tvg|x-tvg-url)\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
         private const val NAME_SEP = "\u001F"
         private const val BATCH = 1000
         private const val BUFFER = 64 * 1024

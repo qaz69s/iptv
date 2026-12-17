@@ -476,5 +476,7 @@ private fun ProgramCell(
 @Composable
 internal fun errorText(reason: String): String = when (reason) {
     com.streamdeck.player.core.data.EpgRepository.NO_EPG -> stringResource(R.string.no_epg_source)
+    com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist)
+    com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html)
     else -> reason
 }

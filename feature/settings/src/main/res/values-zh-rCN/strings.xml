@@ -114,4 +114,6 @@
     <string name="logo_shape_circle">圆形</string>
     <string name="epg_updated_count">节目单已更新：%1$d 个列表，共 %2$d 条节目。</string>
     <string name="epg_no_guide">没有启用的列表设置了节目单（EPG）地址。</string>
+    <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
+    <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
 </resources>

@@ -648,7 +648,14 @@ private fun EmptySchedule(vm: PlayerViewModel) {
                 )
                 return@Column
             }
-            is EpgRefresh.Failed -> Text(stringResource(R.string.epg_fix_failed, r.reason), color = p.live, style = MaterialTheme.typography.bodyMedium)
+            is EpgRefresh.Failed -> Text(stringResource(
+                    R.string.epg_fix_failed,
+                    when (r.reason) {
+                        com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist)
+                        com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html)
+                        else -> r.reason
+                    },
+                ), color = p.live, style = MaterialTheme.typography.bodyMedium)
             is EpgRefresh.Done -> Text(stringResource(R.string.epg_fix_done, r.count), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
             EpgRefresh.Idle -> Unit
         }

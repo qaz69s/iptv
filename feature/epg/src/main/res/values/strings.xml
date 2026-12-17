@@ -45,4 +45,6 @@
     <string name="no_epg_matches">No matching guide channels</string>
     <string name="close">Close</string>
     <string name="epg_done">Guide updated: %1$d programmes.</string>
+    <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
+    <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
 </resources>
