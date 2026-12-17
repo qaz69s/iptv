@@ -180,6 +180,8 @@ fun MiniPlayerBar(
                 }
             }
         }
+        // Position while a finger drags the window (null otherwise); the animated position takes over on release.
+        var live by remember(info) { mutableStateOf<Offset?>(null) }
         // Double tap: toggles between the default size and a large one, keeping the window in its corner.
         val toggleSize: () -> Unit = {
             scope.launch {
@@ -200,8 +202,6 @@ fun MiniPlayerBar(
         }
         // Swiped off the side: slides out and fades, then closes. Pressed: dips slightly.
         val dismiss = remember(info) { Animatable(0f) }
-        // Position while a finger drags the window (null otherwise); the animated position takes over on release.
-        var live by remember(info) { mutableStateOf<Offset?>(null) }
         val press = remember(info) { Animatable(0f) }
         // Close target at the bottom centre while dragging (system PiP style): near it, the window snaps onto it.
         val view = LocalView.current
