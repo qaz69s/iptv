@@ -44,4 +44,5 @@
     <string name="assign_epg_hint">Pick the guide channel that belongs to this channel.</string>
     <string name="no_epg_matches">No matching guide channels</string>
     <string name="close">Close</string>
+    <string name="epg_done">Guide updated: %1$d programmes.</string>
 </resources>

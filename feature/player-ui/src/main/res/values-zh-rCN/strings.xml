@@ -93,4 +93,12 @@
     <string name="sheet_more">更多</string>
     <string name="quality_auto_value">自动（%1$s）</string>
     <string name="mini_close">关闭播放</string>
+    <string name="epg_fix_action">更新节目单</string>
+    <string name="epg_fix_running">正在更新节目单… 已读取 %1$d 条</string>
+    <string name="epg_fix_done">节目单已更新：共 %1$d 条节目。</string>
+    <string name="epg_fix_failed">节目单更新失败：%1$s</string>
+    <string name="epg_status_no_source">这个列表没有节目单（EPG）地址。</string>
+    <string name="epg_status_not_loaded">节目单还没有下载。</string>
+    <string name="epg_status_not_matched">节目单里找不到这个频道。</string>
+    <string name="epg_status_no_programmes">节目单里有这个频道，但近期没有节目。</string>
 </resources>

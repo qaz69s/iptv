@@ -112,4 +112,6 @@
     <string name="logo_shape_rounded">圆角矩形</string>
     <string name="logo_shape_square">方形</string>
     <string name="logo_shape_circle">圆形</string>
+    <string name="epg_updated_count">节目单已更新：%1$d 个列表，共 %2$d 条节目。</string>
+    <string name="epg_no_guide">没有启用的列表设置了节目单（EPG）地址。</string>
 </resources>

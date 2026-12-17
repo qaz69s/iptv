@@ -93,4 +93,12 @@
     <string name="sheet_more">More</string>
     <string name="quality_auto_value">Auto (%1$s)</string>
     <string name="mini_close">Close player</string>
+    <string name="epg_fix_action">Update guide</string>
+    <string name="epg_fix_running">Updating guide… %1$d programmes read</string>
+    <string name="epg_fix_done">Guide updated: %1$d programmes.</string>
+    <string name="epg_fix_failed">Guide update failed: %1$s</string>
+    <string name="epg_status_no_source">This playlist has no guide (EPG) URL.</string>
+    <string name="epg_status_not_loaded">The guide hasn\'t been downloaded yet.</string>
+    <string name="epg_status_not_matched">This channel wasn\'t found in the guide.</string>
+    <string name="epg_status_no_programmes">The guide has this channel but no programmes in range.</string>
 </resources>

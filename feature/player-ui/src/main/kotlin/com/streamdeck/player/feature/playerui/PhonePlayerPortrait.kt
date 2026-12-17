@@ -64,6 +64,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +95,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import com.streamdeck.player.core.data.EpgStatus
 import com.streamdeck.player.core.data.Program
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.datastore.AspectMode
@@ -276,7 +280,7 @@ private fun ColumnScope.PortraitPage(
             }
         } else {
             LazyColumn(state = scheduleState, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-                if (schedule.isEmpty()) item(key = "empty") { EmptyLine(stringResource(R.string.no_schedule)) }
+                if (schedule.isEmpty()) item(key = "empty") { EmptySchedule(vm) }
                 itemsIndexed(schedule, key = { _, it -> "p_${it.id}" }) { i, prog ->
                     ScheduleRow(
                         prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start,
@@ -626,6 +630,42 @@ private fun EqualizerBars(color: Color, modifier: Modifier = Modifier) {
             }
         },
     )
+}
+
+/** Empty schedule: says why (no guide URL, guide not downloaded, channel not in the guide…) and offers a refresh. */
+@Composable
+private fun EmptySchedule(vm: PlayerViewModel) {
+    val status by vm.epgStatus.collectAsStateWithLifecycle()
+    val refresh by vm.epgRefresh.collectAsStateWithLifecycle()
+    val p = SdTheme.palette
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
+        when (val r = refresh) {
+            is EpgRefresh.Running -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent, trackColor = p.track)
+                Text(
+                    stringResource(R.string.epg_fix_running, r.count), color = p.textSecondary,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+                )
+                return@Column
+            }
+            is EpgRefresh.Failed -> Text(stringResource(R.string.epg_fix_failed, r.reason), color = p.live, style = MaterialTheme.typography.bodyMedium)
+            is EpgRefresh.Done -> Text(stringResource(R.string.epg_fix_done, r.count), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
+            EpgRefresh.Idle -> Unit
+        }
+        val reason = when (status) {
+            EpgStatus.NO_SOURCE -> R.string.epg_status_no_source
+            EpgStatus.NOT_LOADED -> R.string.epg_status_not_loaded
+            EpgStatus.NOT_MATCHED -> R.string.epg_status_not_matched
+            EpgStatus.NO_PROGRAMMES -> R.string.epg_status_no_programmes
+            EpgStatus.NONE_TODAY, null -> R.string.no_schedule
+        }
+        Text(stringResource(reason), color = p.textTertiary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        if (status != EpgStatus.NO_SOURCE) {
+            TextButton(onClick = vm::refreshEpg, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(R.string.epg_fix_action), color = p.accent)
+            }
+        }
+    }
 }
 
 @Composable

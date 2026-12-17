@@ -27,6 +27,14 @@ interface EpgDao {
 
     @Insert suspend fun insertPrograms(list: List<ProgramEntity>)
 
+    @Query("SELECT COUNT(*) FROM program WHERE playlistId = :pid AND pending = 0") suspend fun programCount(pid: Long): Int
+
+    @Query("SELECT COUNT(*) FROM epg_channel WHERE playlistId = :pid AND pending = 0") suspend fun channelCount(pid: Long): Int
+
+    @Query("SELECT COUNT(*) FROM program p JOIN epg_mapping m ON m.playlistId = p.playlistId AND m.epgChannelId = p.epgChannelId " +
+        "WHERE m.playlistId = :pid AND m.uniqueKey = :key AND p.pending = 0")
+    suspend fun mappedProgramCount(pid: Long, key: String): Int
+
     @Query("DELETE FROM program WHERE playlistId = :pid AND pending = 1") suspend fun dropPendingPrograms(pid: Long)
 
     @Query("DELETE FROM epg_channel WHERE playlistId = :pid AND pending = 1") suspend fun dropPendingChannels(pid: Long)

@@ -30,7 +30,7 @@ sealed interface SettingsMessage {
     data class Restored(val result: RestoreResult) : SettingsMessage
     data class Failed(val reason: String) : SettingsMessage
     data object HistoryCleared : SettingsMessage
-    data object EpgUpdated : SettingsMessage
+    data class EpgUpdated(val playlists: Int, val programmes: Int) : SettingsMessage
 }
 
 /** Header card of “我的”: active playlist, channel count and last update. */
@@ -70,8 +70,9 @@ class SettingsViewModel @Inject constructor(
     fun clearHistory() = launchTask { library.clearHistory(); SettingsMessage.HistoryCleared }
 
     fun updateAllEpg() = launchTask {
-        playlists.observePlaylistsOnce().filter { it.enabled && !it.epgUrl.isNullOrBlank() }.forEach { epg.refresh(it.id) }
-        SettingsMessage.EpgUpdated
+        val withGuide = playlists.observePlaylistsOnce().filter { it.enabled && !it.epgUrl.isNullOrBlank() }
+        if (withGuide.isEmpty()) throw IllegalStateException(NO_GUIDE)
+        SettingsMessage.EpgUpdated(withGuide.size, withGuide.sumOf { epg.refresh(it.id) })
     }
 
     private fun launchTask(block: suspend () -> SettingsMessage) {
@@ -81,4 +82,6 @@ class SettingsViewModel @Inject constructor(
             busy.value = false
         }
     }
+
+    companion object { const val NO_GUIDE = "NO_GUIDE" }
 }

@@ -36,6 +36,7 @@ sealed interface EpgRefreshState {
     data object Idle : EpgRefreshState
     data class Running(val count: Int) : EpgRefreshState
     data class Failed(val reason: String) : EpgRefreshState
+    data class Done(val count: Int) : EpgRefreshState
 }
 
 /** Shared reminder actions for the grid and the per-channel list. */
@@ -92,7 +93,7 @@ class EpgGridViewModel @Inject constructor(
         viewModelScope.launch {
             _refresh.value = EpgRefreshState.Running(0)
             _refresh.value = runCatching { epg.refresh(id) { _refresh.value = EpgRefreshState.Running(it) } }
-                .fold({ EpgRefreshState.Idle }, { EpgRefreshState.Failed(it.message ?: it.javaClass.simpleName) })
+                .fold({ EpgRefreshState.Done(it) }, { EpgRefreshState.Failed(it.message ?: it.javaClass.simpleName) })
         }
     }
 

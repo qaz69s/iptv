@@ -247,6 +247,10 @@ private fun RefreshLine(refresh: EpgRefreshState, onDismiss: () -> Unit) {
             Text(stringResource(R.string.epg_failed, errorText(refresh.reason)), color = p.live, modifier = Modifier.weight(1f))
             TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_ok), color = p.accent) }
         }
+        is EpgRefreshState.Done -> Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.epg_done, refresh.count), color = p.textSecondary, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_ok), color = p.accent) }
+        }
         EpgRefreshState.Idle -> Unit
     }
 }

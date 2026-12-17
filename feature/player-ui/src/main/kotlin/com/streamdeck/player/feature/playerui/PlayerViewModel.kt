@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamdeck.player.core.data.ChannelRepository
 import com.streamdeck.player.core.data.EpgRepository
+import com.streamdeck.player.core.data.EpgStatus
 import com.streamdeck.player.core.data.LibraryRepository
 import com.streamdeck.player.core.data.ParentalRepository
 import com.streamdeck.player.core.data.ResolvedStream
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -50,6 +52,13 @@ object PlayerArgs {
     const val CATCHUP_START = "catchupStart"
     const val CATCHUP_END = "catchupEnd"
     const val VOD_KEY = "vodKey"
+}
+
+sealed interface EpgRefresh {
+    data object Idle : EpgRefresh
+    data class Running(val count: Int) : EpgRefresh
+    data class Done(val count: Int) : EpgRefresh
+    data class Failed(val reason: String) : EpgRefresh
 }
 
 /** Active catch-up window in real UTC ms; null = live. */
@@ -117,6 +126,28 @@ class PlayerViewModel @Inject constructor(
             epg.programs(c.playlistId, c.uniqueKey, from, from + SCHEDULE_SPAN_MS)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _epgRefresh = MutableStateFlow<EpgRefresh>(EpgRefresh.Idle)
+    /** Progress / result of a guide refresh started from the empty schedule. */
+    val epgRefresh: StateFlow<EpgRefresh> = _epgRefresh.asStateFlow()
+
+    /** Why the schedule is empty (null while it has programmes); re-checked after every refresh. */
+    val epgStatus: StateFlow<EpgStatus?> = combine(channelKey, schedule, _epgRefresh) { c, s, r -> Triple(c, s.isEmpty(), r) }
+        .mapLatest { (c, empty, r) ->
+            if (c == null || !empty || r is EpgRefresh.Running) null else runCatching { epg.status(c.playlistId, c.uniqueKey) }.getOrNull()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Downloads the guide of the playing channel's own playlist (not the “active” one the EPG tab uses). */
+    fun refreshEpg() {
+        val c = _channel.value ?: return
+        if (_epgRefresh.value is EpgRefresh.Running) return
+        viewModelScope.launch {
+            _epgRefresh.value = EpgRefresh.Running(0)
+            _epgRefresh.value = runCatching { epg.refresh(c.playlistId) { n -> _epgRefresh.value = EpgRefresh.Running(n) } }
+                .fold({ EpgRefresh.Done(it) }, { EpgRefresh.Failed(it.message ?: it.javaClass.simpleName) })
+        }
+    }
 
     /** Channels of the current group with now/next (TV zapping list, phone “同组频道”). Hidden while locked. */
     val groupItems: StateFlow<List<ChannelListItem>> = groupKey.flatMapLatest { c ->

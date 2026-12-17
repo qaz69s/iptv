@@ -308,8 +308,8 @@ private fun PlaylistCard(summary: PlaylistSummary?, onClick: () -> Unit) {
 private fun messageText(m: SettingsMessage): String = when (m) {
     SettingsMessage.Exported -> stringResource(R.string.backup_done)
     SettingsMessage.HistoryCleared -> stringResource(R.string.history_cleared)
-    SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated)
-    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, if (m.reason == "INVALID_BACKUP") stringResource(R.string.backup_invalid) else m.reason)
+    is SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated_count, m.playlists, m.programmes)
+    is SettingsMessage.Failed -> stringResource(R.string.operation_failed, when (m.reason) { "INVALID_BACKUP" -> stringResource(R.string.backup_invalid); SettingsViewModel.NO_GUIDE -> stringResource(R.string.epg_no_guide); else -> m.reason })
     is SettingsMessage.Restored -> buildString {
         append(stringResource(R.string.restore_done, m.result.playlists, m.result.favorites))
         if (m.result.needPassword.isNotEmpty()) append("\n").append(stringResource(R.string.restore_need_password, m.result.needPassword.joinToString()))

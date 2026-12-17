@@ -58,6 +58,9 @@ data class Program(
 
 data class NowNext(val now: Program?, val next: Program?)
 
+/** Result of [EpgRepository.status]. */
+enum class EpgStatus { NO_SOURCE, NOT_LOADED, NOT_MATCHED, NO_PROGRAMMES, NONE_TODAY }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class EpgRepository @Inject constructor(
@@ -138,6 +141,18 @@ class EpgRepository @Inject constructor(
         epgDao.searchChannels(playlistId, q.trim()).map { it.copy(displayName = it.displayName.substringBefore(NAME_SEP)) }
 
     suspend fun currentMapping(playlistId: Long, uniqueKey: String) = epgDao.mapping(playlistId, uniqueKey)
+
+    /** Why a channel has no programmes to show, so the UI can say something more useful than “no schedule”. */
+    suspend fun status(playlistId: Long, uniqueKey: String): EpgStatus = withContext(Dispatchers.IO) {
+        val p = playlistDao.get(playlistId)
+        when {
+            p?.epgUrl.isNullOrBlank() -> EpgStatus.NO_SOURCE
+            epgDao.programCount(playlistId) == 0 && epgDao.channelCount(playlistId) == 0 -> EpgStatus.NOT_LOADED
+            epgDao.mapping(playlistId, uniqueKey) == null -> EpgStatus.NOT_MATCHED
+            epgDao.mappedProgramCount(playlistId, uniqueKey) == 0 -> EpgStatus.NO_PROGRAMMES
+            else -> EpgStatus.NONE_TODAY
+        }
+    }
 
     fun gridChannels(playlistId: Long, groupId: Long?): Flow<List<GridChannel>> = epgDao.gridChannels(playlistId, groupId)
 

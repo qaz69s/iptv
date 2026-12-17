@@ -44,4 +44,5 @@
     <string name="assign_epg_hint">选择与该频道对应的节目单频道。</string>
     <string name="no_epg_matches">没有匹配的节目单频道</string>
     <string name="close">关闭</string>
+    <string name="epg_done">节目单已更新：共 %1$d 条节目。</string>
 </resources>
