@@ -53,6 +53,15 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
         videoSize = player?.videoSize ?: VideoSize.UNKNOWN
         onDispose { player?.removeListener(l) }
     }
+    // Back in the foreground (also after the PiP window is expanded): re-assert the surface of the view on screen.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, player) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) FrameHandoff.rebind()
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
         val sized = when (aspect) {
@@ -94,11 +103,23 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
                     // Keep the last frame while the next channel / mirror loads instead of flashing to black.
                     setKeepContentOnPlayerReset(true)
                     isFocusable = false
+                    // A surface (re)created while we own the player: bind it, so the picture never stays black.
+                    (videoSurfaceView as? android.view.SurfaceView)?.holder?.addCallback(object : android.view.SurfaceHolder.Callback {
+                        override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                            if (FrameHandoff.isCurrent(this@apply)) post { FrameHandoff.rebind() }
+                        }
+                        override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) = Unit
+                        override fun surfaceDestroyed(h: android.view.SurfaceHolder) = Unit
+                    })
                 }
             },
             update = { v ->
-                if (v.player !== player) v.player = player
-                if (player != null) FrameHandoff.attached(v)
+                // Only a view that newly takes the player becomes the current one; a recomposing older view
+                // (the mini window lingering as the handoff) must not claim it back.
+                if (v.player !== player) {
+                    v.player = player
+                    if (player != null) FrameHandoff.attached(v)
+                }
                 v.resizeMode = when (aspect) {
                     AspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -114,7 +135,8 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
                     setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.scale)
                 }
             },
-            onRelease = { FrameHandoff.detached(it); it.player = null },
+            // Releasing an old view must never leave the one on screen without its surface.
+            onRelease = { FrameHandoff.detached(it); it.player = null; FrameHandoff.rebind() },
             modifier = zoomed,
         )
         still?.let { b ->

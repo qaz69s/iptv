@@ -182,7 +182,7 @@ fun MiniPlayerBar(
                     pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.enter(SdMotion.MEDIUM_MS))
                     FrameHandoff.capture {
                         handoffStill = FrameHandoff.peek()
-                        FrameHandoff.onNextAttach = { handedOverCb() }
+                        FrameHandoff.onNextAttach = { handedOverCb(); FrameHandoff.rebind() }
                         expand()
                     }
                 }

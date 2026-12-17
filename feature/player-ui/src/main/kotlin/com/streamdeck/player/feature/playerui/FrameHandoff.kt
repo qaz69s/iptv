@@ -37,6 +37,20 @@ internal object FrameHandoff {
 
     fun detached(view: PlayerView) { if (current?.get() === view) current = null }
 
+    /** True when [view] is the video view that should be showing the player. */
+    fun isCurrent(view: PlayerView): Boolean = current?.get() === view
+
+    /**
+     * Points the player at the current view's surface again. After leaving system PiP some devices hand the
+     * SurfaceView a fresh surface without the player picking it up: sound plays on, the picture stays black.
+     */
+    fun rebind() {
+        val v = current?.get() ?: return
+        val p = v.player ?: return
+        val sv = v.videoSurfaceView as? SurfaceView ?: return
+        if (sv.holder.surface?.isValid == true) p.setVideoSurfaceView(sv)
+    }
+
     /** Copies the visible picture, then runs [then] (always, also when nothing could be copied). */
     fun capture(then: () -> Unit) {
         val sv = current?.get()?.videoSurfaceView as? SurfaceView
