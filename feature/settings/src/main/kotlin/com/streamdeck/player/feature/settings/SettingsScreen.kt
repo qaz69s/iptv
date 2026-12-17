@@ -95,6 +95,7 @@ import com.streamdeck.player.core.designsystem.SettingsGroup
 import com.streamdeck.player.core.designsystem.SettingsRow
 import com.streamdeck.player.core.designsystem.findActivity
 import com.streamdeck.player.core.designsystem.focusRing
+import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.designsystem.rememberIsTv
 import kotlin.math.roundToInt
 import com.streamdeck.player.core.designsystem.R as DR
@@ -292,7 +293,7 @@ private fun PlaylistCard(summary: PlaylistSummary?, onClick: () -> Unit) {
             Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.16f), Color.Transparent))).padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(60.dp).background(p.accent, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(60.dp).background(p.accent, iconPlateShape(60.dp)), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = p.onAccent, modifier = Modifier.size(30.dp))
             }
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {

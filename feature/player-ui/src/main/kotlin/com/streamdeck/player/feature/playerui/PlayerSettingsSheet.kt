@@ -111,6 +111,7 @@ import androidx.media3.common.Tracks
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
 import com.streamdeck.player.core.designsystem.SdTheme
+import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.player.TrackKind
 import com.streamdeck.player.core.player.TrackMenu
 import com.streamdeck.player.core.player.TrackOptions
@@ -529,7 +530,7 @@ private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron:
     ) {
         if (icon != null) {
             Box(
-                Modifier.size(34.dp).background(p.accent.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                Modifier.size(34.dp).background(p.accent.copy(alpha = 0.14f), iconPlateShape(34.dp)),
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, null, tint = p.accent, modifier = Modifier.size(19.dp)) }
             Spacer(Modifier.width(14.dp))

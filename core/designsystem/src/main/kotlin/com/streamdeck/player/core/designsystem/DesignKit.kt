@@ -482,10 +482,21 @@ fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content: @Compo
     }
 }
 
-/** Coloured icon tile used by settings rows. */
+/**
+ * Shape of an icon plate [size] wide, following the icon style setting ([LocalLogoShape]): circle, square (small
+ * corners) or rounded square, so settings icons, badges and channel logos share one style.
+ */
+@Composable
+fun iconPlateShape(size: Dp): Shape = when (LocalLogoShape.current) {
+    LogoShape.CIRCLE -> CircleShape
+    LogoShape.SQUARE -> RoundedCornerShape(size * 0.1f)
+    LogoShape.ROUNDED -> RoundedCornerShape(size * 0.3f)
+}
+
+/** Coloured icon tile used by settings rows; its shape follows the icon style setting. */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    Box(modifier.size(size).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(iconPlateShape(size)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.55f))
     }
 }
