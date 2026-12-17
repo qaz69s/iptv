@@ -4,9 +4,17 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import androidx.annotation.RequiresApi
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -54,7 +62,17 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         rememberSplashTheme()
-        addOnPictureInPictureModeChangedListener { info -> pip.inPip.value = info.isInPictureInPictureMode }
+        addOnPictureInPictureModeChangedListener { info ->
+            pip.inPip.value = info.isInPictureInPictureMode
+            if (info.isInPictureInPictureMode) {
+                pipFromMini = !pip.playerScreenVisible.value && mini.info.value != null
+            } else {
+                // Expanded from the PiP window: the activity is still started. Closing the window stops it first.
+                if (pipFromMini && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) pip.expandFromPip.tryEmit(Unit)
+                pipFromMini = false
+            }
+        }
+        if (canPip()) watchPipParams()
         setContent {
             val s by settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
             val dark = s.theme.resolvesDark()
@@ -92,6 +110,71 @@ class MainActivity : FragmentActivity() {
         return SPLASH_STYLES[row * 5 + accent.coerceIn(0, 4)]
     }
 
+    private var pipFromMini = false
+
+    private val playing = MutableStateFlow(false)
+
+    private val playingListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playing.value = isPlaying
+        }
+    }
+
+    private fun canPip(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTv() &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    /**
+     * Keeps the PiP params current: the source rect is the floating mini window, so the system PiP window grows out of
+     * it (same place, same shape) instead of shrinking the whole app; Android 12+ also enters PiP on its own when
+     * leaving the app while a stream plays, which animates in step with the home gesture.
+     */
+    private fun watchPipParams() {
+        lifecycleScope.launch {
+            var attached: Player? = null
+            controller.playerFlow.collect { p ->
+                attached?.removeListener(playingListener)
+                attached = p
+                p?.addListener(playingListener)
+                playing.value = p?.isPlaying == true
+            }
+        }
+        lifecycleScope.launch {
+            combine(pip.playerScreenVisible, mini.info, pip.sourceRect, playing) { screen, m, rect, play ->
+                Pair((screen || m != null) && play, rect.takeIf { !screen && m != null })
+            }.collectLatest { (auto, rect) ->
+                // The window moves every frame while dragged / animating: only hand the system its resting place.
+                delay(PIP_PARAMS_SETTLE_MS)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) runCatching { setPictureInPictureParams(pipParams(auto, rect)) }
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(autoEnter: Boolean, rect: Rect?): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder()
+        if (rect != null && !rect.isEmpty) {
+            // Same shape as the mini window, so the PiP window is the mini window carried onto the home screen.
+            b.setAspectRatio(Rational(rect.width(), rect.height()).coerceIn(Rational(100, 239), Rational(239, 100)))
+            b.setSourceRectHint(rect)
+        } else {
+            b.setAspectRatio(videoRatio())
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            b.setAutoEnterEnabled(autoEnter)
+            b.setSeamlessResizeEnabled(true)
+        }
+        return b.build()
+    }
+
+    private fun videoRatio(): Rational {
+        val size = controller.playerFlow.value?.videoSize
+        return if (size != null && size.width > 0 && size.height > 0) {
+            Rational(size.width, size.height).coerceIn(Rational(100, 239), Rational(239, 100))
+        } else {
+            Rational(16, 9)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -105,20 +188,17 @@ class MainActivity : FragmentActivity() {
     /** Phone/tablet only: leaving the app while a stream plays enters Picture-in-Picture (spec §4.3). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isTv()) return
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        // Android 12+: auto-enter (see watchPipParams) already takes the window into PiP with the home gesture.
+        if (!canPip() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
         // The full player or the floating mini window: either way the stream carries on in the system PiP window.
         val showing = pip.playerScreenVisible.value || mini.info.value != null
         if (!showing || controller.playerFlow.value?.isPlaying != true) return
-        val size = controller.playerFlow.value?.videoSize
-        val ratio = if (size != null && size.width > 0 && size.height > 0) {
-            Rational(size.width, size.height).coerceIn(Rational(100, 239), Rational(239, 100))
-        } else {
-            Rational(16, 9)
-        }
-        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
+        val rect = pip.sourceRect.value.takeIf { !pip.playerScreenVisible.value && mini.info.value != null }
+        runCatching { enterPictureInPictureMode(pipParams(autoEnter = false, rect = rect)) }
     }
 }
+
+private const val PIP_PARAMS_SETTLE_MS = 150L
 
 /** Splash styles by [theme row × accent], see res/values/splash_themes.xml. */
 private val SPLASH_STYLES = intArrayOf(

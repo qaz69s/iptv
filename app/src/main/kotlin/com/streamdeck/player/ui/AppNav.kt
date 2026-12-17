@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -271,6 +272,12 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
             // Safety net: never let a handed-over window linger if the player view never reported in.
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
+            // Full screen on the system PiP window that came from the mini window opens the portrait player.
+            LaunchedEffect(Unit) {
+                root.pip.expandFromPip.collect {
+                    root.mini.info.value?.let { m -> nav.navigate(Routes.player(m.channelId)) { launchSingleTop = true } }
+                }
+            }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
             CompositionLocalProvider(
                 LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
@@ -292,6 +299,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                 }
             }
             (info ?: handoff)?.let { i ->
+                DisposableEffect(Unit) { onDispose { root.pip.sourceRect.value = null } }
                 // Floating mini player (YouTube style) above the tab bar; draggable to any corner.
                 MiniPlayerBar(
                     info = i,
@@ -306,6 +314,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
                     onHandedOver = root.mini::endHandoff,
                     inPip = inPip,
+                    onWindowBounds = { root.pip.sourceRect.value = it },
                 )
             }
         }

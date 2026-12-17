@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.tween
@@ -99,7 +100,10 @@ fun MiniPlayerBar(
     onHandedOver: () -> Unit = {},
     /** The activity is in system Picture-in-Picture: show only the video, filling the PiP window. */
     inPip: Boolean = false,
+    /** The window's bounds on screen (window px), for the system PiP window to grow out of. */
+    onWindowBounds: (android.graphics.Rect) -> Unit = {},
 ) {
+    val boundsCb by rememberUpdatedState(onWindowBounds)
     val handedOverCb by rememberUpdatedState(onHandedOver)
     val closeCb by rememberUpdatedState(onClose)
     val playing = rememberIsPlaying(player)
@@ -241,6 +245,10 @@ fun MiniPlayerBar(
                     shadowElevation = if (expanding) 0f else (10f + 6f * press.value).dp.toPx()
                 }
                 .background(Color.Black)
+                .onGloballyPositioned { c ->
+                    val b = c.boundsInWindow()
+                    boundsCb(android.graphics.Rect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt()))
+                }
                 .pointerInput(Unit) {
                     val doubleTapMs = viewConfiguration.doubleTapTimeoutMillis
                     var lastTapAt = 0L
