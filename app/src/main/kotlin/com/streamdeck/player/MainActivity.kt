@@ -40,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.data.DeepLinkBus
 import com.streamdeck.player.core.datastore.AppSettings
 import com.streamdeck.player.core.datastore.LocaleStore
-import com.streamdeck.player.core.datastore.LogoShape
 import com.streamdeck.player.core.datastore.SettingsRepository
 import com.streamdeck.player.core.designsystem.StreamDeckTheme
 import com.streamdeck.player.core.designsystem.isTv
@@ -131,30 +130,27 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Android 13+: the system splash is drawn before the app runs, so remember a splash style matching the chosen
-     * theme + accent + icon style for the next launch. Older versions follow the system day/night resources.
+     * theme for the next launch. The icon is fixed: the teal circle of the launcher icon (user decision), so opening
+     * from the home screen grows the same icon; only the background follows light/dark. Older versions follow the
+     * system day/night resources.
      */
     private fun rememberSplashTheme() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         lifecycleScope.launch {
-            settings.settings.map { Triple(it.theme, it.accentIndex, it.logoShape) }.distinctUntilChanged().collect { (mode, accent, shape) ->
-                runCatching { splashScreen.setSplashScreenTheme(splashStyle(mode, accent, shape)) }
+            settings.settings.map { it.theme }.distinctUntilChanged().collect { mode ->
+                runCatching { splashScreen.setSplashScreenTheme(splashStyle(mode)) }
             }
         }
     }
 
-    private fun splashStyle(mode: ThemeMode, accent: Int, shape: LogoShape): Int {
+    private fun splashStyle(mode: ThemeMode): Int {
         val row = when (mode) {
             ThemeMode.SYSTEM -> 0
             ThemeMode.LIGHT -> 1
             ThemeMode.DARK -> 2
             ThemeMode.AMOLED -> 3
         }
-        val styles = when (shape) {
-            LogoShape.CIRCLE -> SPLASH_STYLES
-            LogoShape.ROUNDED -> SPLASH_STYLES_ROUNDED
-            LogoShape.SQUARE -> SPLASH_STYLES_SQUARE
-        }
-        return styles[row * 5 + accent.coerceIn(0, 4)]
+        return SPLASH_STYLES[row * 5]
     }
 
     private var pipFromMini = false
@@ -282,22 +278,6 @@ private val SPLASH_STYLES = intArrayOf(
     R.style.Theme_StreamDeck_Starting_L0, R.style.Theme_StreamDeck_Starting_L1, R.style.Theme_StreamDeck_Starting_L2, R.style.Theme_StreamDeck_Starting_L3, R.style.Theme_StreamDeck_Starting_L4,
     R.style.Theme_StreamDeck_Starting_D0, R.style.Theme_StreamDeck_Starting_D1, R.style.Theme_StreamDeck_Starting_D2, R.style.Theme_StreamDeck_Starting_D3, R.style.Theme_StreamDeck_Starting_D4,
     R.style.Theme_StreamDeck_Starting_A0, R.style.Theme_StreamDeck_Starting_A1, R.style.Theme_StreamDeck_Starting_A2, R.style.Theme_StreamDeck_Starting_A3, R.style.Theme_StreamDeck_Starting_A4,
-)
-
-/** Splash styles with a rounded-rectangle icon plate (icon style = rounded). */
-private val SPLASH_STYLES_ROUNDED = intArrayOf(
-    R.style.Theme_StreamDeck_Starting_S0R, R.style.Theme_StreamDeck_Starting_S1R, R.style.Theme_StreamDeck_Starting_S2R, R.style.Theme_StreamDeck_Starting_S3R, R.style.Theme_StreamDeck_Starting_S4R,
-    R.style.Theme_StreamDeck_Starting_L0R, R.style.Theme_StreamDeck_Starting_L1R, R.style.Theme_StreamDeck_Starting_L2R, R.style.Theme_StreamDeck_Starting_L3R, R.style.Theme_StreamDeck_Starting_L4R,
-    R.style.Theme_StreamDeck_Starting_D0R, R.style.Theme_StreamDeck_Starting_D1R, R.style.Theme_StreamDeck_Starting_D2R, R.style.Theme_StreamDeck_Starting_D3R, R.style.Theme_StreamDeck_Starting_D4R,
-    R.style.Theme_StreamDeck_Starting_A0R, R.style.Theme_StreamDeck_Starting_A1R, R.style.Theme_StreamDeck_Starting_A2R, R.style.Theme_StreamDeck_Starting_A3R, R.style.Theme_StreamDeck_Starting_A4R,
-)
-
-/** Splash styles with a square icon plate (icon style = square). */
-private val SPLASH_STYLES_SQUARE = intArrayOf(
-    R.style.Theme_StreamDeck_Starting_S0Q, R.style.Theme_StreamDeck_Starting_S1Q, R.style.Theme_StreamDeck_Starting_S2Q, R.style.Theme_StreamDeck_Starting_S3Q, R.style.Theme_StreamDeck_Starting_S4Q,
-    R.style.Theme_StreamDeck_Starting_L0Q, R.style.Theme_StreamDeck_Starting_L1Q, R.style.Theme_StreamDeck_Starting_L2Q, R.style.Theme_StreamDeck_Starting_L3Q, R.style.Theme_StreamDeck_Starting_L4Q,
-    R.style.Theme_StreamDeck_Starting_D0Q, R.style.Theme_StreamDeck_Starting_D1Q, R.style.Theme_StreamDeck_Starting_D2Q, R.style.Theme_StreamDeck_Starting_D3Q, R.style.Theme_StreamDeck_Starting_D4Q,
-    R.style.Theme_StreamDeck_Starting_A0Q, R.style.Theme_StreamDeck_Starting_A1Q, R.style.Theme_StreamDeck_Starting_A2Q, R.style.Theme_StreamDeck_Starting_A3Q, R.style.Theme_StreamDeck_Starting_A4Q,
 )
 
 private const val ACTION_PIP_PREVIOUS = "com.streamdeck.player.PIP_PREVIOUS"

@@ -2,8 +2,8 @@
 <resources>
     <style name="Theme.StreamDeck.Starting.S0" parent="Theme.SplashScreen.IconBackground">
         <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenIconBackgroundColor">@color/splash_accent_0</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph</item>
+        <item name="windowSplashScreenIconBackgroundColor">#FF2EE6C5</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_ondark</item>
         <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
     </style>
     <style name="Theme.StreamDeck.Starting.S1" parent="Theme.SplashScreen.IconBackground">
@@ -32,8 +32,8 @@
     </style>
     <style name="Theme.StreamDeck.Starting.L0" parent="Theme.SplashScreen.IconBackground">
         <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenIconBackgroundColor">#FF1C8E7A</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_onlight</item>
+        <item name="windowSplashScreenIconBackgroundColor">#FF2EE6C5</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_ondark</item>
         <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
     </style>
     <style name="Theme.StreamDeck.Starting.L1" parent="Theme.SplashScreen.IconBackground">
@@ -118,206 +118,6 @@
         <item name="windowSplashScreenBackground">#FF000000</item>
         <item name="windowSplashScreenIconBackgroundColor">#FFFF9A3D</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_glyph_ondark</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S0R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s0_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S0Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s0_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S1R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s1_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S1Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s1_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S2R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s2_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S2Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s2_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S3R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s3_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S3Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s3_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S4R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s4_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.S4Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/sd_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_s4_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L0R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l0_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L0Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l0_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L1R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l1_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L1Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l1_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L2R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l2_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L2Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l2_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L3R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l3_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L3Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l3_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L4R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l4_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.L4Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FFF3F5F9</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_l4_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D0R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d0_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D0Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d0_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D1R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d1_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D1Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d1_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D2R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d2_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D2Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d2_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D3R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d3_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D3Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d3_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D4R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d4_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.D4Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF0A0E14</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_d4_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A0R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a0_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A0Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a0_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A1R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a1_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A1Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a1_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A2R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a2_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A2Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a2_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A3R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a3_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A3Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a3_q</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A4R" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a4_r</item>
-        <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
-    </style>
-    <style name="Theme.StreamDeck.Starting.A4Q" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_a4_q</item>
         <item name="postSplashScreenTheme">@style/Theme.StreamDeck</item>
     </style>
 </resources>
