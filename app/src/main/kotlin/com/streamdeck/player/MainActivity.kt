@@ -43,6 +43,8 @@ class MainActivity : FragmentActivity() {
 
     @Inject lateinit var deepLinks: DeepLinkBus
 
+    @Inject lateinit var mini: com.streamdeck.player.core.player.MiniPlayer
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleStore.wrap(newBase))
     }
@@ -105,8 +107,16 @@ class MainActivity : FragmentActivity() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isTv()) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        if (!pip.playerScreenVisible.value || controller.playerFlow.value?.isPlaying != true) return
-        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+        // The full player or the floating mini window: either way the stream carries on in the system PiP window.
+        val showing = pip.playerScreenVisible.value || mini.info.value != null
+        if (!showing || controller.playerFlow.value?.isPlaying != true) return
+        val size = controller.playerFlow.value?.videoSize
+        val ratio = if (size != null && size.width > 0 && size.height > 0) {
+            Rational(size.width, size.height).coerceIn(Rational(100, 239), Rational(239, 100))
+        } else {
+            Rational(16, 9)
+        }
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
     }
 }
 

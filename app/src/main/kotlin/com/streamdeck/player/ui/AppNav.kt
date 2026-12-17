@@ -138,6 +138,8 @@ class RootViewModel @Inject constructor(
     /** The player shrunk into the mini bar, and the shared player it shows. */
     val mini: MiniPlayer,
     val controller: PlayerController,
+    /** Whether the activity is in system Picture-in-Picture (the mini window then fills it). */
+    val pip: com.streamdeck.player.core.player.PipCoordinator,
 ) : ViewModel() {
     /** Channel ids requested by reminders / notifications. */
     val deepLinks: Flow<Pair<Long, Boolean>> = bus.targets.mapNotNull { t -> channels.byKey(t.playlistId, t.uniqueKey)?.let { it.id to channels.isLocked(it) } }
@@ -265,6 +267,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val sharedPlayer by root.controller.playerFlow.collectAsStateWithLifecycle()
             val onPlayer = current == Routes.PLAYER || current == Routes.VOD_PLAYER || current == Routes.CATCHUP_PLAYER
             val handoff = miniWindow.handoff
+            val inPip by root.pip.inPip.collectAsStateWithLifecycle()
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
             // Safety net: never let a handed-over window linger if the player view never reported in.
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
@@ -302,6 +305,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
                     insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
                     onHandedOver = root.mini::endHandoff,
+                    inPip = inPip,
                 )
             }
         }

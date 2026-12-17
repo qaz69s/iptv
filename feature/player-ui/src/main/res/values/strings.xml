@@ -103,4 +103,5 @@
     <string name="epg_status_no_programmes">The guide has this channel but no programmes in range.</string>
     <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
+    <string name="mini_expand">Open player</string>
 </resources>

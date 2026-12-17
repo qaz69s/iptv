@@ -103,4 +103,5 @@
     <string name="epg_status_no_programmes">节目单里有这个频道，但近期没有节目。</string>
     <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
+    <string name="mini_expand">展开播放器</string>
 </resources>
