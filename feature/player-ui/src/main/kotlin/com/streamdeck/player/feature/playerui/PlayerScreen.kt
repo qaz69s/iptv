@@ -223,10 +223,8 @@ fun PlayerScreen(
         val fromX = g.left + g.width * (1f - s)
         val fromY = g.top + minimizeDrag
         val fromW = g.width * s
-        FrameHandoff.capture {
-            vm.minimize(fromX = fromX, fromY = fromY, fromWidth = fromW)
-            onBack()
-        }
+        vm.minimize(fromX = fromX, fromY = fromY, fromWidth = fromW)
+        onBack()
     }
     BackHandler {
         when {
@@ -304,11 +302,9 @@ fun PlayerScreen(
             overlayVisible = false
             channelPanel = false
             transition.enter(videoOnly = fullscreen) {
-                FrameHandoff.capture {
-                    forcedLandscape = true
-                    portraitLock = false
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
+                forcedLandscape = true
+                portraitLock = false
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
         }
     }
@@ -317,11 +313,9 @@ fun PlayerScreen(
             overlayVisible = false
             channelPanel = false
             transition.exit {
-                FrameHandoff.capture {
-                    forcedLandscape = false
-                    portraitLock = true
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
-                }
+                forcedLandscape = false
+                portraitLock = true
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
             }
         }
     }
@@ -375,13 +369,14 @@ fun PlayerScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    // Black around the picture only: on the phone the shared video view sits under this page.
+                    .backgroundAroundVideo { drawRect(Color.Black) }
                     .focusRequester(focus)
                     .focusable()
                     .onPreviewKeyEvent { keyHandler.value(it) }
                     .then(gestures),
             ) {
-                SharedVideo(
+                VideoSlot(
                     page = true, player, aspectOverride ?: settings.aspect, settings.subtitle,
                     Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
                 )

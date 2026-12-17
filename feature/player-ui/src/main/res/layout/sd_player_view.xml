@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- TextureView: drawn inside the app's own view tree, so scaling, moving and handing the player between the mini
-     window and the player page never leaves a black (unsynced) SurfaceView behind. -->
+<!-- SurfaceView: the phone app has one video view that never changes parent (see VideoStage), so there is no surface
+     hand-over to go black; a SurfaceView also passes HDR / Dolby Vision to the display and is the cheapest path. -->
 <androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    app:surface_type="texture_view"
+    app:surface_type="surface_view"
     app:use_controller="false" />

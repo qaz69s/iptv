@@ -116,7 +116,8 @@ fun MiniPlayerBar(
     val density = LocalDensity.current
     PauseWhenStopped(player)
     if (inPip) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { SharedVideo(page = false, player, AspectMode.FIT, SubtitleStyle()) }
+        // The shared video view fills the PiP window (black behind it comes from the video stage).
+        Box(Modifier.fillMaxSize()) { VideoSlot(page = false, player, AspectMode.FIT, SubtitleStyle()) }
         return
     }
     // Area origin in the window, so positions handed over from / back to the player (window px) line up.
@@ -145,8 +146,6 @@ fun MiniPlayerBar(
         // Drawn width while growing out of / back into the player (a GPU scale over the laid-out window).
         val width = remember(info) { Animatable(curW) }
         var expanding by remember(info) { mutableStateOf(false) }
-        // Our own surface goes black the moment the player screen takes the stream, so the last picture covers it.
-        var handoffStill by remember(info) { mutableStateOf<android.graphics.Bitmap?>(null) }
         // Not drawn until it is placed where the video was (otherwise one frame flashes in the bottom-right corner).
         var placed by remember(info) { mutableStateOf(!handedOver) }
         var controls by remember(info) { mutableStateOf(false) }
@@ -180,11 +179,9 @@ fun MiniPlayerBar(
                     val fullW = areaW + with(density) { (MARGIN * 2).toPx() } + insetsHorizontal(insets, density)
                     launch { width.animateTo(fullW, SdMotion.enter(SdMotion.MEDIUM_MS)) }
                     pos.animateTo(Offset(-origin.x, expandTop - origin.y), SdMotion.enter(SdMotion.MEDIUM_MS))
-                    FrameHandoff.capture {
-                        handoffStill = FrameHandoff.peek()
-                        FrameHandoff.onNextAttach = { handedOverCb(); FrameHandoff.rebind() }
-                        expand()
-                    }
+                    // The video view is the same one; the window only goes once the page's slot holds the picture.
+                    FrameHandoff.onNextAttach = { handedOverCb() }
+                    expand()
                 }
             }
         }
@@ -234,7 +231,8 @@ fun MiniPlayerBar(
         // 0 = follows the finger, 1 = stuck on the close target.
         val magnet = remember(info) { Animatable(0f) }
         var dragging by remember(info) { mutableStateOf(false) }
-        val shape = RoundedCornerShape(if (expanding) 0.dp else CORNER)
+        // Square: the picture is a SurfaceView laid out under this window, which can't follow rounded corners.
+        val shape = androidx.compose.ui.graphics.RectangleShape
         Box(
             Modifier
                 .offset {
@@ -255,9 +253,7 @@ fun MiniPlayerBar(
                     translationY = hOf(curW) * base * (1f - pressScale) / 2f
                     this.shape = shape
                     clip = true
-                    shadowElevation = if (expanding) 0f else (10f + 6f * press.value).dp.toPx()
                 }
-                .background(Color.Black)
                 .onGloballyPositioned { c ->
                     val b = c.boundsInWindow()
                     boundsCb(android.graphics.Rect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt()))
@@ -393,13 +389,14 @@ fun MiniPlayerBar(
                     }
                 },
         ) {
-            SharedVideo(page = false, player, AspectMode.FIT, SubtitleStyle())
-            handoffStill?.let {
-                androidx.compose.foundation.Image(
-                    it.asImageBitmap(), null, Modifier.fillMaxSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                )
-            }
+            // Transparent: the app's single video view is laid out here, following every move, scale and dip of the
+            // window; its shadow and the fade-out of a dismiss are drawn by the video stage too.
+            VideoSlot(
+                page = false, player, AspectMode.FIT, SubtitleStyle(),
+                enabled = placed,
+                alpha = { 1f - dismiss.value },
+                elevation = { if (expanding) 0f else with(density) { (10f + 6f * press.value).dp.toPx() } },
+            )
             // System PiP menu: dimmed picture, expand in the middle, close top right, play / pause at the bottom.
             AnimatedVisibility(
                 visible = controls && !expanding && !dragging,
@@ -520,7 +517,6 @@ private const val FLING_PROJECTION_S = 0.18f
 
 /** How far past the edge (in window widths) a throw must point to close the window. */
 private const val DISMISS_REACH = 0.35f
-private val CORNER = 14.dp
 
 private val WINDOW_WIDTH = 192.dp
 private val MARGIN = 12.dp

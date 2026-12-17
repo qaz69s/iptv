@@ -2,9 +2,6 @@
 
 package com.streamdeck.player.feature.playerui
 
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,23 +34,19 @@ import kotlin.math.max
 /** Never zoom more than this to cover (an extreme ratio would leave a sliver of picture). */
 private const val MAX_COVER_SCALE = 2.5f
 
-/** Video + subtitles with the six aspect modes of spec §4.3. Our own overlay replaces the stock controller. */
+/**
+ * Video + subtitles with the six aspect modes of spec §4.3, one view per screen. Used on TV (and anywhere without a
+ * [VideoStage]); the phone shows its single shared view through [VideoSlot]. Our own overlay replaces the stock controller.
+ */
 @Composable
 fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modifier: Modifier = Modifier) {
     // Seeded from the player, so a new view (rotation, mini window) is sized right in its very first frame.
     var videoSize by remember { mutableStateOf(player?.videoSize ?: VideoSize.UNKNOWN) }
-    // The picture of the view that showed the player just before us, kept on top until our surface has a frame.
-    var still by remember { mutableStateOf(FrameHandoff.take()) }
-    // HDR / Dolby Vision needs a SurfaceView to reach the display in HDR; everything else uses a TextureView.
-    var hdr by remember { mutableStateOf(player?.currentTracks?.isHdrVideo() == true) }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
-            override fun onRenderedFirstFrame() { still = null }
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { hdr = tracks.isHdrVideo() }
         }
         player?.addListener(l)
-        hdr = player?.currentTracks?.isHdrVideo() == true
         videoSize = player?.videoSize ?: VideoSize.UNKNOWN
         onDispose { player?.removeListener(l) }
     }
@@ -99,11 +92,9 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             scaleX = zoom.value
             scaleY = zoom.value
         }
-        androidx.compose.runtime.key(hdr) {
         AndroidView(
             factory = { c ->
-                val layout = if (hdr) R.layout.sd_player_view_hdr else R.layout.sd_player_view
-                (android.view.LayoutInflater.from(c).inflate(layout, null, false) as PlayerView).apply {
+                (android.view.LayoutInflater.from(c).inflate(R.layout.sd_player_view, null, false) as PlayerView).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     // Keep the last frame while the next channel / mirror loads instead of flashing to black.
@@ -112,8 +103,6 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
                 }
             },
             update = { v ->
-                // Only a view that newly takes the player becomes the current one; a recomposing older view
-                // (the mini window lingering as the handoff) must not claim it back.
                 if (v.player !== player) {
                     v.player = player
                     if (player != null) FrameHandoff.attached(v)
@@ -137,21 +126,5 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             onRelease = { FrameHandoff.detached(it); it.player = null; FrameHandoff.rebind() },
             modifier = zoomed,
         )
-        }
-        still?.let { b ->
-            Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = zoomed)
-        }
-    }
-}
-
-/** The selected video track is HDR (PQ / HLG) or Dolby Vision. */
-private fun androidx.media3.common.Tracks.isHdrVideo(): Boolean = groups.any { g ->
-    g.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && (0 until g.length).any { i ->
-        g.isTrackSelected(i) && g.getTrackFormat(i).let { f ->
-            f.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION ||
-                f.codecs?.startsWith("dvh") == true || f.codecs?.startsWith("dva") == true ||
-                f.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_ST2084 ||
-                f.colorInfo?.colorTransfer == androidx.media3.common.C.COLOR_TRANSFER_HLG
-        }
     }
 }

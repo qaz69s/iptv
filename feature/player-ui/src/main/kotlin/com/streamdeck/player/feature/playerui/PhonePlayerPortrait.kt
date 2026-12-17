@@ -179,7 +179,8 @@ internal fun PhonePlayerPortrait(
     val contentSlide = with(LocalDensity.current) { CONTENT_INTRO_SLIDE.toPx() }
     val pageBackground = p.background
     Column(
-        modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat(); geometry?.pageHeight = rootHeight }.drawBehind {
+        // The page background leaves a hole where the video is: the one shared video view sits under the page.
+        modifier.fillMaxSize().onSizeChanged { rootHeight = it.height.toFloat(); geometry?.pageHeight = rootHeight }.backgroundAroundVideo {
             val visible = transition?.portraitContentAlpha(videoHeight) ?: 1f
             drawRect(lerp(Color.Black, pageBackground, visible))
         },
@@ -188,7 +189,7 @@ internal fun PhonePlayerPortrait(
         // so the video never slides up under the clock and icons.
         Box(
             Modifier.fillMaxWidth()
-                .drawBehind { drawRect(Color.Black.copy(alpha = 1f - minimizeProgress(minimizeDrag(), rootHeight))) }
+                .backgroundAroundVideo { drawRect(Color.Black.copy(alpha = 1f - minimizeProgress(minimizeDrag(), rootHeight))) }
                 .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
         ) {
             Box(
@@ -212,7 +213,8 @@ internal fun PhonePlayerPortrait(
                     }
                     .graphicsLayer { transition?.applyVideo(this, landscape = false, centreOffset = rootHeight / 2f - videoCentre) },
             ) {
-                SharedVideo(page = true, player, aspect, subtitleStyle)
+                // Transparent: the shared video view is laid out here (following the drag / transition transforms).
+                VideoSlot(page = true, player, aspect, subtitleStyle)
                 val connecting = rememberConnecting(player)
                 ConnectingPoster(channel, compact = true, visible = connecting)
                 VideoControls(

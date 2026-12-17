@@ -59,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +165,12 @@ class RootViewModel @Inject constructor(
         }
     }
 }
+
+/** Draw order of the phone shell's layers (the pages are 0). */
+private const val Z_STAGE_UNDER_PAGES = -1f
+private const val Z_TABS = 1f
+private const val Z_STAGE_OVER_PAGES = 2f
+private const val Z_MINI = 3f
 
 /** Room the floating mini player leaves for the phone tab bar. */
 private val MINI_TABS_CLEARANCE = 92.dp
@@ -271,24 +278,33 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val handoff = miniWindow.handoff
             val inPip by root.pip.inPip.collectAsStateWithLifecycle()
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
-            // One video view for the whole app (YouTube style): it sits in the player page while one is showing,
-            // otherwise in the floating mini window.
-            val sharedVideo = remember { com.streamdeck.player.feature.playerui.SharedVideoHost() }
-            sharedVideo.pageShown = onPlayer
+            // One video view for the whole app (YouTube style), never moved between parents: the video stage lays it
+            // out where the player page's video area is while a player page is showing, otherwise in the mini window.
+            val stage = remember { com.streamdeck.player.feature.playerui.VideoStageState() }
+            stage.pageShown = onPlayer
             // Safety net: never let a handed-over window linger if the player view never reported in.
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
-            CompositionLocalProvider(com.streamdeck.player.feature.playerui.LocalSharedVideo provides sharedVideo) {
+            CompositionLocalProvider(com.streamdeck.player.feature.playerui.LocalVideoStage provides stage) {
             CompositionLocalProvider(
                 LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
                 com.streamdeck.player.core.designsystem.LocalBottomBarInset provides phoneListBottom(),
             ) {
                 Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize(), mini = root.mini)
             }
+            // The video layer. A SurfaceView shows through a hole: what draws after it is on top, what draws before
+            // it is hidden under its area. With a player page showing it goes under the pages (all player controls
+            // draw on top; the page leaves its background open over the video); otherwise above the pages and the
+            // tab bar, under the mini window's controls.
+            com.streamdeck.player.feature.playerui.VideoStage(
+                stage, sharedPlayer,
+                Modifier.fillMaxSize().zIndex(if (onPlayer) Z_STAGE_UNDER_PAGES else Z_STAGE_OVER_PAGES),
+            )
             // Slides / fades with the screen change instead of popping in and out (which made the page jump).
             AnimatedVisibility(
-                visible = showTabs,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                // Never over the picture in the system PiP window.
+                visible = showTabs && !inPip,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(Z_TABS),
                 enter = fadeIn(SdMotion.enter()) + slideInVertically(SdMotion.enter()) { it / 3 },
                 exit = fadeOut(SdMotion.exit()) + slideOutVertically(SdMotion.exit()) { it / 3 },
             ) {
@@ -309,7 +325,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                         nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true }
                     },
                     onClose = { root.mini.clear(); root.controller.stop() },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
+                    modifier = Modifier.zIndex(Z_MINI).windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
                     expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
                     insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
                     onHandedOver = root.mini::endHandoff,
@@ -349,7 +365,11 @@ private fun Graph(
         // already in place. Before, going back was a jump cut. The player routes keep an instant pop, so shrinking
         // into the mini window lands straight on the screen underneath.
         enterTransition = { fadeIn(SdMotion.enter(NAV_FADE_MS)) + scaleIn(SdMotion.enter(NAV_FADE_MS), initialScale = NAV_DEPTH) },
-        exitTransition = { fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS)) },
+        // Phone, opening a player: the screen underneath goes at once. The video is under the pages there (see
+        // VideoStage), so a lingering list would hide the picture while the player page fades in around it.
+        exitTransition = {
+            if (!tv && targetState.destination.route in PLAYER_ROUTES) ExitTransition.None else fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS))
+        },
         popEnterTransition = { EnterTransition.None },
         popExitTransition = { fadeOut(SdMotion.exit(NAV_POP_MS)) + scaleOut(SdMotion.exit(NAV_POP_MS), targetScale = NAV_DEPTH) },
     ) {
@@ -450,6 +470,8 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
         CastDialogs()
     }
 }
+
+private val PLAYER_ROUTES = setOf(Routes.PLAYER, Routes.VOD_PLAYER, Routes.CATCHUP_PLAYER)
 
 private const val NAV_FADE_MS = SdMotion.DURATION_MS
 private const val NAV_POP_MS = 200
