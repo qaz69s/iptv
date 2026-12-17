@@ -1,6 +1,14 @@
 package com.streamdeck.player
 
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
+import androidx.core.content.ContextCompat
+import com.streamdeck.player.core.player.PipAction
+import com.streamdeck.player.feature.playerui.MiniZapper
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -53,6 +61,27 @@ class MainActivity : FragmentActivity() {
 
     @Inject lateinit var mini: com.streamdeck.player.core.player.MiniPlayer
 
+    @Inject lateinit var zapper: MiniZapper
+
+    /** Previous / play-pause / next buttons of the system PiP window. */
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_TOGGLE -> controller.togglePause()
+                ACTION_PIP_PREVIOUS -> zap(forward = false)
+                ACTION_PIP_NEXT -> zap(forward = true)
+            }
+        }
+    }
+
+    private fun zap(forward: Boolean) {
+        if (pip.playerScreenVisible.value) {
+            pip.actions.tryEmit(if (forward) PipAction.NEXT else PipAction.PREVIOUS)
+        } else if (mini.info.value != null) {
+            lifecycleScope.launch { zapper.zap(forward) }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleStore.wrap(newBase))
     }
@@ -72,7 +101,19 @@ class MainActivity : FragmentActivity() {
                 pipFromMini = false
             }
         }
-        if (canPip()) watchPipParams()
+        if (canPip()) {
+            watchPipParams()
+            ContextCompat.registerReceiver(
+                this, pipActionReceiver,
+                IntentFilter().apply { addAction(ACTION_PIP_TOGGLE); addAction(ACTION_PIP_PREVIOUS); addAction(ACTION_PIP_NEXT) },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            // Drag down on the player: straight into the system PiP window.
+            pip.enter = enter@{
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || controller.playerFlow.value == null) return@enter false
+                runCatching { enterPictureInPictureMode(pipParams(autoEnter = playing.value, rect = null)) }.getOrDefault(false)
+            }
+        }
         setContent {
             val s by settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
             val dark = s.theme.resolvesDark()
@@ -159,11 +200,40 @@ class MainActivity : FragmentActivity() {
         } else {
             b.setAspectRatio(videoRatio())
         }
+        b.setActions(pipActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.setAutoEnterEnabled(autoEnter)
             b.setSeamlessResizeEnabled(true)
         }
         return b.build()
+    }
+
+    /** Bottom row of the system PiP window: previous channel, play / pause, next channel. */
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipActions(): List<RemoteAction> {
+        fun action(id: Int, icon: Int, title: Int, act: String) = RemoteAction(
+            Icon.createWithResource(this, icon), getString(title), getString(title),
+            PendingIntent.getBroadcast(
+                this, id, Intent(act).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+        val playing = playing.value
+        return listOf(
+            action(REQ_PIP_PREVIOUS, R.drawable.ic_pip_previous, R.string.pip_previous, ACTION_PIP_PREVIOUS),
+            if (playing) {
+                action(REQ_PIP_TOGGLE, R.drawable.ic_pip_pause, R.string.pip_pause, ACTION_PIP_TOGGLE)
+            } else {
+                action(REQ_PIP_TOGGLE, R.drawable.ic_pip_play, R.string.pip_play, ACTION_PIP_TOGGLE)
+            },
+            action(REQ_PIP_NEXT, R.drawable.ic_pip_next, R.string.pip_next, ACTION_PIP_NEXT),
+        ).take(maxNumPictureInPictureActions.coerceAtLeast(1).coerceAtMost(3))
+    }
+
+    override fun onDestroy() {
+        if (canPip()) runCatching { unregisterReceiver(pipActionReceiver) }
+        if (pip.enter != null) pip.enter = null
+        super.onDestroy()
     }
 
     private fun videoRatio(): Rational {
@@ -207,3 +277,10 @@ private val SPLASH_STYLES = intArrayOf(
     R.style.Theme_StreamDeck_Starting_D0, R.style.Theme_StreamDeck_Starting_D1, R.style.Theme_StreamDeck_Starting_D2, R.style.Theme_StreamDeck_Starting_D3, R.style.Theme_StreamDeck_Starting_D4,
     R.style.Theme_StreamDeck_Starting_A0, R.style.Theme_StreamDeck_Starting_A1, R.style.Theme_StreamDeck_Starting_A2, R.style.Theme_StreamDeck_Starting_A3, R.style.Theme_StreamDeck_Starting_A4,
 )
+
+private const val ACTION_PIP_PREVIOUS = "com.streamdeck.player.PIP_PREVIOUS"
+private const val ACTION_PIP_TOGGLE = "com.streamdeck.player.PIP_TOGGLE"
+private const val ACTION_PIP_NEXT = "com.streamdeck.player.PIP_NEXT"
+private const val REQ_PIP_PREVIOUS = 101
+private const val REQ_PIP_TOGGLE = 102
+private const val REQ_PIP_NEXT = 103

@@ -1,6 +1,7 @@
 package com.streamdeck.player.core.player
 
 import android.graphics.Rect
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,4 +20,16 @@ class PipCoordinator @Inject constructor() {
      * portrait player with its grow animation. Set by the activity, cleared by the mini window once it starts growing.
      */
     val expandFromPip = MutableStateFlow(false)
+
+    /**
+     * Set by the activity: takes the app into system Picture-in-Picture right now (drag down on the player). False when
+     * the device can't (no PiP support / disabled for the app) — the caller then falls back to the in-app mini window.
+     */
+    @Volatile
+    var enter: (() -> Boolean)? = null
+
+    /** Previous / next pressed in the system PiP window while the player screen is behind it. */
+    val actions = MutableSharedFlow<PipAction>(extraBufferCapacity = 4)
 }
+
+enum class PipAction { PREVIOUS, NEXT }

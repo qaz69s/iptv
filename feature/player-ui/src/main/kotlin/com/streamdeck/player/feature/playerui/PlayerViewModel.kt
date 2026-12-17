@@ -237,6 +237,16 @@ class PlayerViewModel @Inject constructor(
                 channels.track(c).collect { updated -> if (_channel.value?.id == c.id) onRowReplaced(c, updated) }
             }
         }
+        // Previous / next buttons of the system PiP window (live channels only).
+        viewModelScope.launch {
+            pip.actions.collect { a ->
+                if (_vodTitle.value != null || _catchup.value != null) return@collect
+                when (a) {
+                    com.streamdeck.player.core.player.PipAction.PREVIOUS -> previous()
+                    com.streamdeck.player.core.player.PipAction.NEXT -> next()
+                }
+            }
+        }
         viewModelScope.launch {
             controller.readySource.collect { r ->
                 val c = liveChannel ?: return@collect

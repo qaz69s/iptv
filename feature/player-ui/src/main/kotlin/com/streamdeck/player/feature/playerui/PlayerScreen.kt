@@ -217,7 +217,13 @@ fun PlayerScreen(
     // Where the portrait video sits (window px), so the mini window can start exactly where the shrunk video is.
     val videoGeometry = remember { VideoGeometry() }
     // Drag down: the mini window takes over at the shrunk video's position and glides to its corner.
-    val minimizeAt: (Offset) -> Unit = { _ ->
+    val minimizeAt: (Offset) -> Unit = minimize@{ _ ->
+        // Drag down = system Picture-in-Picture (settings / close / expand, previous / play / next, rounded corners
+        // are all the system window's). The in-app mini window is only the fallback where PiP isn't available.
+        if (vm.pip.enter?.invoke() == true) {
+            minimizeDrag = 0f
+            return@minimize
+        }
         val g = videoGeometry
         val s = minimizeScale(minimizeDrag, g.pageHeight)
         val fromX = g.left + g.width * (1f - s)

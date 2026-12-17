@@ -9,4 +9,8 @@
     <string name="nav_mine">我的</string>
     <string name="nav_search">搜索</string>
     <string name="rail_logo">S</string>
+    <string name="pip_previous">上一台</string>
+    <string name="pip_play">播放</string>
+    <string name="pip_pause">暂停</string>
+    <string name="pip_next">下一台</string>
 </resources>
