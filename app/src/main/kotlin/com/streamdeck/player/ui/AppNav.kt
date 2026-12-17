@@ -272,12 +272,6 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
             // Safety net: never let a handed-over window linger if the player view never reported in.
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
-            // Full screen on the system PiP window that came from the mini window opens the portrait player.
-            LaunchedEffect(Unit) {
-                root.pip.expandFromPip.collect {
-                    root.mini.info.value?.let { m -> nav.navigate(Routes.player(m.channelId)) { launchSingleTop = true } }
-                }
-            }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
             CompositionLocalProvider(
                 LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
@@ -315,6 +309,8 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     onHandedOver = root.mini::endHandoff,
                     inPip = inPip,
                     onWindowBounds = { root.pip.sourceRect.value = it },
+                    // Full screen on the system PiP window: the mini window springs back into the portrait player.
+                    pipExpand = root.pip.expandFromPip,
                 )
             }
         }

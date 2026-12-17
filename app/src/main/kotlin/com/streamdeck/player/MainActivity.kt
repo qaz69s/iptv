@@ -68,7 +68,7 @@ class MainActivity : FragmentActivity() {
                 pipFromMini = !pip.playerScreenVisible.value && mini.info.value != null
             } else {
                 // Expanded from the PiP window: the activity is still started. Closing the window stops it first.
-                if (pipFromMini && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) pip.expandFromPip.tryEmit(Unit)
+                if (pipFromMini && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) pip.expandFromPip.value = true
                 pipFromMini = false
             }
         }

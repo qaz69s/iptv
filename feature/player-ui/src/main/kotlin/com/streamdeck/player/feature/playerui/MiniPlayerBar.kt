@@ -47,6 +47,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +104,8 @@ fun MiniPlayerBar(
     inPip: Boolean = false,
     /** The window's bounds on screen (window px), for the system PiP window to grow out of. */
     onWindowBounds: (android.graphics.Rect) -> Unit = {},
+    /** Set when the system PiP window was expanded: grow back into the player as if the window had been tapped. */
+    pipExpand: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null,
 ) {
     val boundsCb by rememberUpdatedState(onWindowBounds)
     val handedOverCb by rememberUpdatedState(onHandedOver)
@@ -182,6 +186,15 @@ fun MiniPlayerBar(
                         expand()
                     }
                 }
+            }
+        }
+        // Back from system PiP (full screen tapped): wait until the activity is full size again, then grow into the player.
+        val expandRequested = pipExpand?.collectAsState()?.value == true
+        LaunchedEffect(expandRequested, origin, areaW, areaH) {
+            if (expandRequested && origin != Offset.Zero && areaW > 0f) {
+                withFrameNanos { }
+                pipExpand?.value = false
+                grow()
             }
         }
         // Position while a finger drags the window (null otherwise); the animated position takes over on release.
