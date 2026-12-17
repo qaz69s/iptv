@@ -207,30 +207,18 @@ fun PlayerScreen(
         if (sheet == null && !tvSchedule && !(tv && overlayVisible)) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(overlayVisible) { if (!overlayVisible) tvChannels = false }
-    // Phone portrait, live: BACK / the back arrow / a drag down shrink the player into the mini bar (playback continues).
+    // One small window only: the system Picture-in-Picture. A drag down (or leaving the app) enters it; BACK / the
+    // back arrow leave the player and stop playback (no in-app mini window).
     var minimizeDrag by remember { mutableFloatStateOf(0f) }
     val canMinimize = !tv && !fullscreen && !inPip && vodTitle == null && catchup == null
-    val leave: () -> Unit = {
-        if (canMinimize) vm.minimize()
-        onBack()
-    }
-    // Where the portrait video sits (window px), so the mini window can start exactly where the shrunk video is.
+    val leave: () -> Unit = { onBack() }
+    // Where the portrait video sits (window px).
     val videoGeometry = remember { VideoGeometry() }
-    // Drag down: the mini window takes over at the shrunk video's position and glides to its corner.
-    val minimizeAt: (Offset) -> Unit = minimize@{ _ ->
-        // Drag down = system Picture-in-Picture (settings / close / expand, previous / play / next, rounded corners
-        // are all the system window's). The in-app mini window is only the fallback where PiP isn't available.
-        if (vm.pip.enter?.invoke() == true) {
-            minimizeDrag = 0f
-            return@minimize
-        }
-        val g = videoGeometry
-        val s = minimizeScale(minimizeDrag, g.pageHeight)
-        val fromX = g.left + g.width * (1f - s)
-        val fromY = g.top + minimizeDrag
-        val fromW = g.width * s
-        vm.minimize(fromX = fromX, fromY = fromY, fromWidth = fromW)
-        onBack()
+    // Drag down = system PiP (settings / close / expand, previous / play / next, rounded corners are the system
+    // window's). Where PiP isn't available the video just springs back.
+    val minimizeAt: (Offset) -> Unit = { _ ->
+        vm.pip.enter?.invoke()
+        minimizeDrag = 0f
     }
     BackHandler {
         when {
