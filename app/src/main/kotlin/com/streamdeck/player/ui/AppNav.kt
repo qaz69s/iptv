@@ -371,14 +371,25 @@ private fun Graph(
         // Back: the screen being left lifts away (fades and shrinks a hair) to reveal the one underneath, which is
         // already in place. Before, going back was a jump cut. The player routes keep an instant pop, so shrinking
         // into the mini window lands straight on the screen underneath.
-        enterTransition = { fadeIn(SdMotion.enter(NAV_FADE_MS)) + scaleIn(SdMotion.enter(NAV_FADE_MS), initialScale = NAV_DEPTH) },
+        // Fade-through: the old screen fades out first, then the new one fades in (settling from a hair smaller), so
+        // the two pages are never drawn see-through on top of each other (the previous page no longer shows through).
+        enterTransition = {
+            fadeIn(tween(NAV_IN_MS, delayMillis = NAV_OUT_MS, easing = SdMotion.EmphasizedDecelerate)) +
+                scaleIn(tween(NAV_IN_MS, delayMillis = NAV_OUT_MS, easing = SdMotion.EmphasizedDecelerate), initialScale = NAV_DEPTH)
+        },
         // Phone, opening a player: the screen underneath goes at once. The video is under the pages there (see
         // VideoStage), so a lingering list would hide the picture while the player page fades in around it.
         exitTransition = {
-            if (!tv && targetState.destination.route in PLAYER_ROUTES) ExitTransition.None else fadeOut(tween(durationMillis = 1, delayMillis = NAV_FADE_MS))
+            if (!tv && targetState.destination.route in PLAYER_ROUTES) ExitTransition.None else fadeOut(tween(NAV_OUT_MS, easing = SdMotion.EmphasizedAccelerate))
         },
-        popEnterTransition = { EnterTransition.None },
-        popExitTransition = { fadeOut(SdMotion.exit(NAV_POP_MS)) + scaleOut(SdMotion.exit(NAV_POP_MS), targetScale = NAV_DEPTH) },
+        popEnterTransition = {
+            if (initialState.destination.route in PLAYER_ROUTES) EnterTransition.None
+            else fadeIn(tween(NAV_IN_MS, delayMillis = NAV_OUT_MS, easing = SdMotion.EmphasizedDecelerate))
+        },
+        popExitTransition = {
+            fadeOut(tween(NAV_OUT_MS, easing = SdMotion.EmphasizedAccelerate)) +
+                scaleOut(tween(NAV_OUT_MS, easing = SdMotion.EmphasizedAccelerate), targetScale = NAV_DEPTH)
+        },
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
@@ -481,7 +492,10 @@ private fun NavGraphBuilder.playerRoutes(nav: NavHostController, mini: MiniPlaye
 private val PLAYER_ROUTES = setOf(Routes.PLAYER, Routes.VOD_PLAYER, Routes.CATCHUP_PLAYER)
 
 private const val NAV_FADE_MS = SdMotion.DURATION_MS
-private const val NAV_POP_MS = 200
+
+/** Fade-through halves: the old page leaves in [NAV_OUT_MS], then the new one arrives in [NAV_IN_MS]. */
+private const val NAV_OUT_MS = 90
+private const val NAV_IN_MS = 210
 
 /** Scale a screen settles from (forward) or lifts away to (back). */
 private const val NAV_DEPTH = 0.96f
