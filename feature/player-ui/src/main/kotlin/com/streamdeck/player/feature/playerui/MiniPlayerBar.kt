@@ -5,6 +5,13 @@ import com.streamdeck.player.core.designsystem.SdMotion
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -143,6 +150,16 @@ fun MiniPlayerBar(
         // Position while a finger drags the window (null otherwise); the animated position takes over on release.
         var live by remember(info) { mutableStateOf<Offset?>(null) }
         val press = remember(info) { Animatable(0f) }
+        // Close target at the bottom centre while dragging: drop the window on it to close.
+        val view = LocalView.current
+        val targetR = with(density) { TARGET_SIZE.toPx() } / 2f
+        val targetCenter = Offset(constraints.maxWidth / 2f, constraints.maxHeight - targetR)
+        var overTarget by remember(info) { mutableStateOf(false) }
+        fun isOver(at: Offset): Boolean {
+            val c = at + Offset(winW / 2f, winH / 2f)
+            return (c - targetCenter).getDistance() < targetR + winH * 0.55f
+        }
+        val sink = remember(info) { Animatable(0f) }
         val shape = RoundedCornerShape(if (expanding) 0.dp else CORNER)
         Box(
             Modifier
@@ -151,7 +168,7 @@ fun MiniPlayerBar(
                 .size(WINDOW_WIDTH, WINDOW_WIDTH * 9f / 16f)
                 .graphicsLayer {
                     val base = width.value / winW
-                    val pressScale = 1f - PRESS_DIP * press.value
+                    val pressScale = (1f - PRESS_DIP * press.value) * (1f - SINK_SHRINK * sink.value)
                     // Scale around the window's centre while pressed, around its corner while growing.
                     transformOrigin = TransformOrigin(0f, 0f)
                     alpha = if (placed) 1f - dismiss.value else 0f
@@ -190,7 +207,14 @@ fun MiniPlayerBar(
                                 // Rubber band past the top / bottom; free sideways so it can be thrown off. A plain
                                 // state write: read only by the offset lambda, so following the finger is layout-free.
                                 val n = at + d
-                                live = Offset(n.x, rubber(n.y, minY, maxY))
+                                val next = Offset(n.x, rubber(n.y, minY, constraints.maxHeight - winH * 0.5f))
+                                live = next
+                                val over = isOver(next)
+                                if (over != overTarget) {
+                                    overTarget = over
+                                    if (over) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    scope.launch { sink.animateTo(if (over) 1f else 0f, SdMotion.spatialSnappy()) }
+                                }
                             }
                         }
                         scope.launch { press.animateTo(0f, SdMotion.spatialSnappy()) }
@@ -203,8 +227,22 @@ fun MiniPlayerBar(
                         val velocity = Offset(v.x, v.y)
                         // Where the throw would coast to (friction projection), decides the target.
                         val projected = releasedAt + velocity * FLING_PROJECTION_S
+                        val dropOnTarget = overTarget
+                        overTarget = false
+                        // Off the side: either thrown that way, or simply let go with most of it already off screen.
                         val offSide = projected.x < -winW * DISMISS_REACH || projected.x > maxX + winW * DISMISS_REACH
-                        if (offSide && kotlin.math.abs(v.x) > kotlin.math.abs(v.y)) {
+                        val mostlyOff = releasedAt.x < -winW * 0.5f || releasedAt.x > maxX + winW * 0.5f
+                        if (dropOnTarget) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            scope.launch {
+                                pos.snapTo(releasedAt)
+                                live = null
+                                launch { dismiss.animateTo(1f, SdMotion.exit(SdMotion.SHORT_MS + 60)) }
+                                // Sucked into the target's centre as it fades.
+                                pos.animateTo(targetCenter - Offset(winW / 2f, winH / 2f), SdMotion.exit(SdMotion.SHORT_MS + 60))
+                                closeCb()
+                            }
+                        } else if (mostlyOff || (offSide && kotlin.math.abs(v.x) > kotlin.math.abs(v.y))) {
                             val outX = if (projected.x < 0f) -winW * 1.2f else maxX + winW * 1.2f
                             scope.launch {
                                 pos.snapTo(releasedAt)
@@ -217,6 +255,7 @@ fun MiniPlayerBar(
                             scope.launch {
                                 pos.snapTo(releasedAt)
                                 live = null
+                                launch { sink.animateTo(0f, SdMotion.spatialSnappy()) }
                                 pos.animateTo(corner(projected), SdMotion.spatial(), velocity)
                             }
                         }
@@ -237,6 +276,27 @@ fun MiniPlayerBar(
                     Modifier.align(Alignment.TopStart),
                 ) { player?.let { it.playWhenReady = !it.playWhenReady } }
                 MiniButton(Icons.Default.Close, stringResource(R.string.mini_close), Modifier.align(Alignment.TopEnd), onClose)
+            }
+        }
+        AnimatedVisibility(
+            visible = live != null,
+            enter = fadeIn(SdMotion.enter()) + scaleIn(SdMotion.spatialSnappy(), initialScale = 0.6f),
+            exit = fadeOut(SdMotion.exit()) + scaleOut(SdMotion.exit(), targetScale = 0.6f),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Box(
+                Modifier.size(TARGET_SIZE)
+                    .graphicsLayer {
+                        val g = 1f + 0.25f * sink.value
+                        scaleX = g
+                        scaleY = g
+                    }
+                    .clip(CircleShape)
+                    .background(if (overTarget) Color(0xFFE5323F) else Color.Black.copy(alpha = 0.6f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Close, stringResource(R.string.mini_close), tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
     }
@@ -283,6 +343,8 @@ private fun rubber(v: Float, min: Float, max: Float): Float = when {
 }
 
 private const val RUBBER = 0.35f
+private const val SINK_SHRINK = 0.2f
+private val TARGET_SIZE = 56.dp
 private const val PRESS_DIP = 0.04f
 
 /** Seconds of coasting a fling is projected over to pick its landing corner. */

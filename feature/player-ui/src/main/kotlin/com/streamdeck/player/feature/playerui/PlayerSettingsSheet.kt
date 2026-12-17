@@ -8,6 +8,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -174,7 +188,39 @@ fun PlayerSettingsSheet(
             exit = if (landscape) slideOutHorizontally(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it } + fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)) else slideOutVertically(SdMotion.exit(SdMotion.SHORT_MS + 40)) { it },
             modifier = Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter),
         ) {
-            val shape = if (landscape) RoundedCornerShape(16.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            val shape = if (landscape) RoundedCornerShape(20.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            // Pull down to close (portrait): the sheet follows the finger; the list inside scrolls first and hands the
+            // rest of a downward drag to the sheet once it is at its top. Let go past a third of its height, or flick
+            // down, and it closes; otherwise it springs back.
+            val dragScope = rememberCoroutineScope()
+            val pull = remember { Animatable(0f) }
+            var sheetHeight by remember { mutableIntStateOf(0) }
+            val pullToClose = remember(landscape) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (landscape || pull.value <= 0f || available.y >= 0f) return Offset.Zero
+                        val take = maxOf(available.y, -pull.value)
+                        dragScope.launch { pull.snapTo(pull.value + take) }
+                        return Offset(0f, take)
+                    }
+
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (landscape || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                        dragScope.launch { pull.snapTo(pull.value + available.y) }
+                        return Offset(0f, available.y)
+                    }
+
+                    override suspend fun onPreFling(available: Velocity): Velocity {
+                        if (landscape || pull.value <= 0f) return Velocity.Zero
+                        if (available.y > CLOSE_FLING_VELOCITY || pull.value > sheetHeight / 3f) {
+                            close()
+                        } else {
+                            pull.animateTo(0f, SdMotion.spatial(), available.y)
+                        }
+                        return available
+                    }
+                }
+            }
             BoxWithConstraints {
                 val outer = if (landscape) {
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).width(SHEET_WIDTH_LANDSCAPE)
@@ -182,15 +228,27 @@ fun PlayerSettingsSheet(
                     Modifier.fillMaxWidth()
                 }
                 Column(
-                    outer.heightIn(max = maxHeight * (if (landscape) 1f else 0.7f)).clip(shape).background(p.card, shape)
+                    outer.heightIn(max = maxHeight * (if (landscape) 1f else 0.75f))
+                        .onSizeChanged { sheetHeight = it.height }
+                        .graphicsLayer { translationY = pull.value }
+                        .nestedScroll(pullToClose)
+                        .then(if (landscape) Modifier else Modifier.draggable(
+                            rememberDraggableState { d -> dragScope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } },
+                            Orientation.Vertical,
+                            onDragStopped = { v ->
+                                if (v > CLOSE_FLING_VELOCITY || pull.value > sheetHeight / 3f) close()
+                                else pull.animateTo(0f, SdMotion.spatial(), v)
+                            },
+                        ))
+                        .clip(shape).background(p.card, shape)
                         .border(1.dp, p.stroke, shape)
                         // Swallow taps so they do not reach the scrim.
                         .pointerInput(Unit) { detectTapGestures { } }
                         .then(if (landscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-                        .padding(vertical = 8.dp),
+                        .padding(top = 8.dp, bottom = 16.dp),
                 ) {
                     if (!landscape) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).size(width = 36.dp, height = 4.dp).background(p.textTertiary.copy(alpha = 0.5f), CircleShape))
+                        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp, bottom = 8.dp).size(width = 40.dp, height = 4.dp).background(p.textTertiary.copy(alpha = 0.45f), CircleShape))
                     }
                     AnimatedContent(
                         targetState = page,
@@ -213,7 +271,14 @@ fun PlayerSettingsSheet(
                         CompositionLocalProvider(LocalFirstFocus provides first) {
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             when (current) {
-                                SheetPage.MAIN -> MainPage(menus, videoLabel, aspect, sleepLeftMs, go)
+                                SheetPage.MAIN -> {
+                                    Text(
+                                        stringResource(R.string.player_settings), color = p.textPrimary,
+                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                                    )
+                                    MainPage(menus, videoLabel, aspect, sleepLeftMs, go)
+                                }
                                 SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
                                 SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
                                 SheetPage.SUBTITLES -> {
@@ -359,12 +424,12 @@ private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron:
     val p = SdTheme.palette
     Row(
         Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(LocalFirstFocus.current) else Modifier)
-            .sheetClickable(onClick).padding(horizontal = 16.dp, vertical = 13.dp),
+            .sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = p.textPrimary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(16.dp))
+            Icon(icon, null, tint = p.textSecondary, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(18.dp))
         }
         Text(title, color = p.textPrimary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
         if (!value.isNullOrEmpty()) {
@@ -381,7 +446,7 @@ private fun SheetRow(icon: ImageVector?, title: String, value: String?, chevron:
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = SdTheme.palette
     Row(
-        Modifier.fillMaxWidth().sheetClickable(onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(22.dp)) {
@@ -425,3 +490,9 @@ private fun Modifier.sheetClickable(onClick: () -> Unit): Modifier {
         .background(if (focused) tint else Color.Transparent)
         .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
 }
+
+/** Comfortable touch rows (Material list item height). */
+private val ROW_HEIGHT = 56.dp
+
+/** A downward flick faster than this (px/s) closes the sheet. */
+private const val CLOSE_FLING_VELOCITY = 1_800f

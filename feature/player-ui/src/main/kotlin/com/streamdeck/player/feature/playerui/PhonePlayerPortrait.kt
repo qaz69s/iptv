@@ -367,7 +367,7 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
                 val meta = listOfNotNull(c.number?.toString(), c.groupName.ifBlank { null }).joinToString(" · ")
                 if (meta.isNotEmpty()) Text(meta, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Resolution as a small tag, faded in once the first frame tells us what it is.
-                AnimatedVisibility(quality != null, enter = fadeIn(SdMotion.enter()) + scaleIn(SdMotion.spatialSnappy(), initialScale = 0.8f), exit = fadeOut(SdMotion.exit())) {
+                AnimatedVisibility(quality != null && !meta.contains(quality.orEmpty(), ignoreCase = true), enter = fadeIn(SdMotion.enter()) + scaleIn(SdMotion.spatialSnappy(), initialScale = 0.8f), exit = fadeOut(SdMotion.exit())) {
                     Text(
                         quality.orEmpty(), color = p.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 8.dp).border(1.dp, p.stroke, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),

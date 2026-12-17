@@ -165,11 +165,18 @@ internal fun CenterPlayControls(
 
 @Composable
 private fun CenterButton(box: Dp, enabled: Boolean, label: String, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    // Unavailable (no 回看 for this channel): the slot stays so play / pause keeps its centre, but nothing is drawn —
+    // a greyed-out button on the picture reads as broken, not as “not here”.
+    if (!enabled) {
+        Box(Modifier.size(box))
+        return
+    }
+    // A soft dark disc, no outline: enough to read on a bright frame without looking like a sticker.
     FocusSurface(
-        onClick = onClick, enabled = enabled, shape = CircleShape, container = Chrome.Glass,
-        border = Chrome.Hairline, modifier = Modifier.size(box), contentDescription = label,
+        onClick = onClick, shape = CircleShape, container = Color.Black.copy(alpha = 0.32f),
+        modifier = Modifier.size(box), contentDescription = label,
     ) {
-        Box(Modifier.align(Alignment.Center)) { content(if (enabled) Chrome.OnGlass else Chrome.OnGlass.copy(alpha = 0.32f)) }
+        Box(Modifier.align(Alignment.Center)) { content(Chrome.OnGlass) }
     }
 }
 
