@@ -54,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -270,9 +271,14 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             val handoff = miniWindow.handoff
             val inPip by root.pip.inPip.collectAsStateWithLifecycle()
             val info = miniInfo?.takeIf { !onPlayer && current != Routes.ONBOARDING }
+            // One video view for the whole app (YouTube style): it sits in the player page while one is showing,
+            // otherwise in the floating mini window.
+            val sharedVideo = remember { com.streamdeck.player.feature.playerui.SharedVideoHost() }
+            sharedVideo.pageShown = onPlayer
             // Safety net: never let a handed-over window linger if the player view never reported in.
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
+            CompositionLocalProvider(com.streamdeck.player.feature.playerui.LocalSharedVideo provides sharedVideo) {
             CompositionLocalProvider(
                 LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
                 com.streamdeck.player.core.designsystem.LocalBottomBarInset provides phoneListBottom(),
@@ -312,6 +318,7 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
                     // Full screen on the system PiP window: the mini window springs back into the portrait player.
                     pipExpand = root.pip.expandFromPip,
                 )
+            }
             }
         }
     }

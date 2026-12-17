@@ -381,8 +381,8 @@ fun PlayerScreen(
                     .onPreviewKeyEvent { keyHandler.value(it) }
                     .then(gestures),
             ) {
-                VideoSurface(
-                    player, aspectOverride ?: settings.aspect, settings.subtitle,
+                SharedVideo(
+                    page = true, player, aspectOverride ?: settings.aspect, settings.subtitle,
                     Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
                 )
                 if (!inPip) {

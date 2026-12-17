@@ -32,6 +32,14 @@ internal object FrameHandoff {
         view.post { view.postOnAnimation { l() } }
     }
 
+    /** The shared video view reached the player page: run the pending [onNextAttach]. */
+    fun fireAttach() {
+        val l = onNextAttach ?: return
+        onNextAttach = null
+        val v = current?.get()
+        if (v != null) v.post { v.postOnAnimation { l() } } else l()
+    }
+
     /** Run once when a different video view takes the player over (the growing mini window waits for this). */
     var onNextAttach: (() -> Unit)? = null
 

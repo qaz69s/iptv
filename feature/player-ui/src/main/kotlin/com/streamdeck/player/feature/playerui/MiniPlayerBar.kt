@@ -116,7 +116,7 @@ fun MiniPlayerBar(
     val density = LocalDensity.current
     PauseWhenStopped(player)
     if (inPip) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { VideoSurface(player, AspectMode.FIT, SubtitleStyle()) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) { SharedVideo(page = false, player, AspectMode.FIT, SubtitleStyle()) }
         return
     }
     // Area origin in the window, so positions handed over from / back to the player (window px) line up.
@@ -393,7 +393,7 @@ fun MiniPlayerBar(
                     }
                 },
         ) {
-            VideoSurface(player, AspectMode.FIT, SubtitleStyle())
+            SharedVideo(page = false, player, AspectMode.FIT, SubtitleStyle())
             handoffStill?.let {
                 androidx.compose.foundation.Image(
                     it.asImageBitmap(), null, Modifier.fillMaxSize(),

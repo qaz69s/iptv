@@ -212,7 +212,7 @@ internal fun PhonePlayerPortrait(
                     }
                     .graphicsLayer { transition?.applyVideo(this, landscape = false, centreOffset = rootHeight / 2f - videoCentre) },
             ) {
-                VideoSurface(player, aspect, subtitleStyle)
+                SharedVideo(page = true, player, aspect, subtitleStyle)
                 val connecting = rememberConnecting(player)
                 ConnectingPoster(channel, compact = true, visible = connecting)
                 VideoControls(
