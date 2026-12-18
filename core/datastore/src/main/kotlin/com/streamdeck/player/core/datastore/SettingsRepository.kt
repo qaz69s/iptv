@@ -91,7 +91,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         lockEditor = this[K.lockEditor] ?: false,
         logoShape = this[K.logoShape].toEnum(LogoShape.ROUNDED),
         invertZapKeys = this[K.invertZapKeys] ?: false,
-        preloadNeighbours = this[K.preloadNeighbours] ?: true,
+        preloadNeighbours = this[K.preloadNeighbours] ?: false,
         fastFirstFrame = this[K.fastFirstFrame] ?: true,
     )
 

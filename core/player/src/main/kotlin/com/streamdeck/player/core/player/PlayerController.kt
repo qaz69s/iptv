@@ -53,7 +53,7 @@ import javax.inject.Singleton
 internal data class PlayerConfig(
     val decoder: DecoderMode = DecoderMode.HARDWARE_PREFERRED,
     val buffer: BufferProfile = BufferProfile.BALANCED,
-    val preloadNeighbours: Boolean = true,
+    val preloadNeighbours: Boolean = false,
     val fastFirstFrame: Boolean = true,
 )
 

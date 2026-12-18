@@ -44,8 +44,11 @@ data class AppSettings(
     val logoShape: LogoShape = LogoShape.ROUNDED,
     /** Remote ▲ / CH+ zap direction: false = ▲ goes to the previous (lower-numbered) channel, true = the next one. */
     val invertZapKeys: Boolean = false,
-    /** Keep the channels either side of the playing one prepared, so ▲▼ zapping starts them instantly. */
-    val preloadNeighbours: Boolean = true,
+    /**
+     * Keep the channels either side of the playing one prepared, so ▲▼ zapping starts them instantly. Off by default:
+     * providers with a zap limit (one stream per account) count every preload as a channel change and block the account.
+     */
+    val preloadNeighbours: Boolean = false,
     /** Raw TS streams show a picture from the first decodable frame instead of waiting for the next IDR frame. */
     val fastFirstFrame: Boolean = true,
 )
