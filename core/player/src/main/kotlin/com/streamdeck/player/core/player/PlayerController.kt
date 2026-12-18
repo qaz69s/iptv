@@ -113,7 +113,12 @@ class PlayerController @Inject constructor(
      * seconds rather than the 15 s the playlist / EPG downloads allow.
      */
     private val playerHttp: OkHttpClient by lazy {
-        okHttp.newBuilder().connectTimeout(PLAYER_CONNECT_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS).build()
+        okHttp.newBuilder()
+            .connectTimeout(PLAYER_CONNECT_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+            // A segment request the server leaves hanging (cold origin; it answers 504 only after 30 s) is dropped
+            // and retried after a few seconds of silence. Between-bytes timeout, so slow but flowing downloads are fine.
+            .readTimeout(PLAYER_READ_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
     }
     private var httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(playerHttp).setUserAgent(HttpDefaults.USER_AGENT)
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -124,9 +129,6 @@ class PlayerController @Inject constructor(
 
     /** True when the current source was opened as HLS only because [hlsMemory] said so. */
     private var mimeFromMemory = false
-
-    /** True once the current source decoded a frame: it is alive, just slow, so the stall watchdog leaves it alone. */
-    private var sourceShowedFrame = false
 
     /** True while the current source plays as HLS after the container sniff failed; remembered once it starts. */
     private var learnHls = false
@@ -235,7 +237,6 @@ class PlayerController @Inject constructor(
             }
             publish()
         }
-        override fun onRenderedFirstFrame() { sourceShowedFrame = true }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
                 firstFrameMeasured = true
@@ -362,7 +363,6 @@ class PlayerController @Inject constructor(
         val url = sources[sourceIndex]
         hlsFallbackTried = false
         learnHls = false
-        sourceShowedFrame = false
         pausedAtMs = 0L
         startedPlaying = false
         rebuffers.clear()
@@ -378,12 +378,24 @@ class PlayerController @Inject constructor(
         p.playWhenReady = true
         stallJob?.cancel()
         if (sources.size > 1) {
+            // Until the source starts, watch whether its buffer still grows: a source whose segment requests hang (the
+            // provider fetching from a cold origin) moves on to the next line, a slow but moving one is left alone.
             stallJob = scope.launch {
-                delay(SOURCE_STALL_MS)
-                val now = _player.value
-                val loading = sourceShowedFrame || (now?.bufferedPosition ?: 0L) > 0L
-                if (now != null && !loading && now.playbackState != Player.STATE_READY && now.playbackState != Player.STATE_ENDED) {
-                    failoverToNextSource()
+                var lastBuffered = -1L
+                var lastProgressAt = android.os.SystemClock.elapsedRealtime()
+                while (true) {
+                    delay(STALL_POLL_MS)
+                    val now = _player.value ?: return@launch
+                    if (now.playbackState == Player.STATE_READY || now.playbackState == Player.STATE_ENDED) return@launch
+                    val buffered = now.bufferedPosition
+                    val t = android.os.SystemClock.elapsedRealtime()
+                    if (buffered != lastBuffered) {
+                        lastBuffered = buffered
+                        lastProgressAt = t
+                    } else if (t - lastProgressAt >= SOURCE_STALL_MS) {
+                        failoverToNextSource()
+                        return@launch
+                    }
                 }
             }
         }
@@ -657,7 +669,8 @@ class PlayerController @Inject constructor(
         private const val REQUEST_CLOCK_MAX_MS = 30_000L
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
-        private const val SOURCE_STALL_MS = 8_000L
+        private const val SOURCE_STALL_MS = 6_000L
+        private const val STALL_POLL_MS = 1_000L
 
         /** First-guess bandwidth for adaptive streams before anything was measured (bits/s). */
         private const val INITIAL_BITRATE_ESTIMATE = 4_000_000L
@@ -668,6 +681,9 @@ class PlayerController @Inject constructor(
 
         /** Connect timeout of the player's HTTP client, in seconds. */
         private const val PLAYER_CONNECT_TIMEOUT_S = 5L
+
+        /** Read (between bytes) timeout of the player's HTTP client, in seconds; OkHttp's shared client uses 30. */
+        private const val PLAYER_READ_TIMEOUT_S = 6L
         /** A live stream paused longer than this is reopened at the live edge on resume. */
         private const val LIVE_RESUME_RELOAD_MS = 3_000L
 
