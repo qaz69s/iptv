@@ -77,6 +77,9 @@ import kotlinx.coroutines.delay
 
 private const val OVERLAY_TIMEOUT_MS = 4_000L
 private const val TV_OVERLAY_TIMEOUT_MS = 5_000L
+
+// TV: how long the passive info bar stays up after a zap lands (no buttons, ▲▼ keep zapping).
+private const val ZAP_INFO_MS = 3_000L
 private const val SEEK_STEP_MS = 10_000L
 private const val TIMESHIFT_STEP_MS = 60_000L
 /** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
@@ -160,6 +163,8 @@ fun PlayerScreen(
     // Grown out of the mini window: no controls popping up over the picture as it lands.
     var overlayVisible by remember { mutableStateOf(!vm.openedFromMini) }
     var overlayTick by remember { mutableIntStateOf(0) }
+    // TV: info-only bar after a zap: shows the channel and programme but takes no focus, so ▲▼ keep zapping.
+    var zapInfo by remember { mutableStateOf(false) }
     // TV: channel drawer inside the overlay (◀ / red key) and the 节目单 drawer (▶ / green key).
     var tvChannels by remember { mutableStateOf(false) }
     var tvSchedule by remember { mutableStateOf(false) }
@@ -181,7 +186,7 @@ fun PlayerScreen(
     val transitionScope = rememberCoroutineScope()
     val transition = remember { FullscreenTransition(transitionScope) }
     val focus = remember { FocusRequester() }
-    val showOverlay: () -> Unit = { overlayVisible = true; overlayTick++ }
+    val showOverlay: () -> Unit = { zapInfo = false; overlayVisible = true; overlayTick++ }
     // YouTube-style settings sheet (phone: bottom sheet; landscape and TV: a column on the right).
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val openPanel: (Set<PanelSection>) -> Unit = { sections ->
@@ -231,9 +236,17 @@ fun PlayerScreen(
     LaunchedEffect(zapPreview != null) {
         if (zapPreview != null) {
             wasZapping = true
+            zapInfo = false
         } else if (wasZapping) {
             wasZapping = false
-            if (tv) showOverlay()
+            // Passive info only: the full control bar (with focus on its buttons) still needs OK.
+            if (tv && !overlayVisible) zapInfo = true
+        }
+    }
+    LaunchedEffect(zapInfo) {
+        if (zapInfo) {
+            delay(ZAP_INFO_MS)
+            zapInfo = false
         }
     }
     // Drag down: the in-app small window (styled like the system PiP window) takes over at the shrunk video's
@@ -448,7 +461,8 @@ fun PlayerScreen(
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
                         if (tv) {
                             TvPlayerOverlay(
-                                visible = overlayVisible,
+                                visible = overlayVisible || zapInfo,
+                                passive = zapInfo && !overlayVisible,
                                 channel = channel,
                                 titleOverride = vodTitle,
                                 groupItems = browseItems,

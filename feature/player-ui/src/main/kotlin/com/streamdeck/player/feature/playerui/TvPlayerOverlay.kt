@@ -83,6 +83,8 @@ import com.streamdeck.player.core.designsystem.R as DR
 @Composable
 fun BoxScope.TvPlayerOverlay(
     visible: Boolean,
+    /** Info only (after a zap): no action buttons and no focus taken, so the remote keeps zapping. */
+    passive: Boolean = false,
     channel: ChannelEntity?,
     titleOverride: String?,
     groupItems: List<ChannelListItem>,
@@ -111,7 +113,8 @@ fun BoxScope.TvPlayerOverlay(
             val p = SdTheme.palette
             val primaryFocus = remember { FocusRequester() }
             val channelFocus = remember { FocusRequester() }
-            LaunchedEffect(showChannels) {
+            LaunchedEffect(showChannels, passive) {
+                if (passive) return@LaunchedEffect
                 // Let the drawer compose and scroll to the playing channel before moving focus into it.
                 if (showChannels) delay(DRAWER_FOCUS_DELAY_MS)
                 runCatching { (if (showChannels) channelFocus else primaryFocus).requestFocus() }
@@ -135,7 +138,7 @@ fun BoxScope.TvPlayerOverlay(
                 val barStart by animateDpAsState(if (drawerOpen) TvSafeHorizontal + DRAWER_WIDTH + 24.dp else TvSafeHorizontal, SdMotion.spatialSnappy(), label = "barStart")
                 InfoBar(
                     channel, titleOverride, program, player, isFavorite, catchup, sleepLeftMs, canStartOver, primaryFocus,
-                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, showActions = !drawerOpen,
+                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, showActions = !drawerOpen && !passive,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = barStart, end = TvSafeHorizontal, top = TvSafeVertical, bottom = TvSafeVertical),
                 )
             }
