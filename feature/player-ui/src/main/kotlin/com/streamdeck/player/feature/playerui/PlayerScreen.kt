@@ -483,6 +483,8 @@ fun PlayerScreen(
                                 onToggleFavorite = if (vodTitle == null) vm::toggleFavorite else null,
                                 showChannels = tvChannels,
                                 pageJump = zapPage,
+                                source = if (vodTitle == null) source else null,
+                                onSwitchSource = vm.controller::nextSource,
                             )
                         } else {
                             PlayerOverlay(

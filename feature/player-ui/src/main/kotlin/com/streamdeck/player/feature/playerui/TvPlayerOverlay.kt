@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.streamdeck.player.core.database.ChannelEntity
+import com.streamdeck.player.core.player.SourceInfo
 import com.streamdeck.player.core.database.ChannelGroupEntity
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.designsystem.ChannelLogo
@@ -109,6 +111,9 @@ fun BoxScope.TvPlayerOverlay(
     showChannels: Boolean = true,
     /** Changes on every page jump requested by a held ▲▼ in the drawer; the sign is the direction. */
     pageJump: Int = 0,
+    /** Current line of a channel with mirrors (null = only one line); [onSwitchSource] plays the next one. */
+    source: SourceInfo? = null,
+    onSwitchSource: () -> Unit = {},
 ) {
     // While fading out, keep the look it had when it was last visible: the passive (info-only) bar turns non-passive
     // at the moment it hides, and without this the buttons would flash up during the fade.
@@ -143,7 +148,7 @@ fun BoxScope.TvPlayerOverlay(
                 val barStart by animateDpAsState(if (drawerOpen) TvSafeHorizontal + DRAWER_WIDTH + 24.dp else TvSafeHorizontal, SdMotion.spatialSnappy(), label = "barStart")
                 InfoBar(
                     channel, titleOverride, program, player, isFavorite, catchup, sleepLeftMs, canStartOver, primaryFocus,
-                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, showActions = !drawerOpen && !shownPassive,
+                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, source, onSwitchSource, showActions = !drawerOpen && !shownPassive,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = barStart, end = TvSafeHorizontal, top = TvSafeVertical, bottom = TvSafeVertical),
                 )
             }
@@ -253,6 +258,8 @@ private fun InfoBar(
     onGoLive: () -> Unit,
     onOpenPanel: (Set<PanelSection>) -> Unit,
     onToggleFavorite: (() -> Unit)?,
+    source: SourceInfo?,
+    onSwitchSource: () -> Unit,
     /** False while the channel drawer is open: the bar is narrower then and only gives context. */
     showActions: Boolean,
     modifier: Modifier,
@@ -304,6 +311,8 @@ private fun InfoBar(
                 catchup != null -> TvAction(Icons.Default.LiveTv, stringResource(R.string.go_live), onClick = onGoLive)
                 canStartOver -> TvAction(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.start_over), onClick = onStartOver)
             }
+            // Channels with mirror URLs: the button shows the line playing (线路 1/3) and moves to the next one.
+            source?.let { s -> TvAction(Icons.Default.SwapHoriz, stringResource(R.string.source_line, s.index + 1, s.count), onClick = onSwitchSource) }
             TvAction(Icons.Default.Subtitles, stringResource(R.string.subtitles)) { onOpenPanel(setOf(PanelSection.TEXT)) }
             TvAction(Icons.Default.GraphicEq, stringResource(R.string.audio_track)) { onOpenPanel(setOf(PanelSection.AUDIO, PanelSection.VIDEO)) }
             TvAction(Icons.Default.AspectRatio, stringResource(R.string.aspect)) { onOpenPanel(setOf(PanelSection.ASPECT)) }
