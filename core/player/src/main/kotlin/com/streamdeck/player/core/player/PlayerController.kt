@@ -108,9 +108,25 @@ class PlayerController @Inject constructor(
     private var allowMetered = true
     private var reconnect = ReconnectSession(ReconnectPolicy())
     private var retryJob: Job? = null
-    private var httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(okHttp).setUserAgent(HttpDefaults.USER_AGENT)
+    /**
+     * The player's own client: same pool and interceptors, but a short connect timeout so a dead mirror is given up in
+     * seconds rather than the 15 s the playlist / EPG downloads allow.
+     */
+    private val playerHttp: OkHttpClient by lazy {
+        okHttp.newBuilder().connectTimeout(PLAYER_CONNECT_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
+    private var httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(playerHttp).setUserAgent(HttpDefaults.USER_AGENT)
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val cleartextClient: OkHttpClient by lazy { okHttp.allowingCleartext() }
+    private val cleartextClient: OkHttpClient by lazy { playerHttp.allowingCleartext() }
+
+    /** Extensionless stream URLs that turned out to be HLS, so the next start opens them as HLS straight away. */
+    private val hlsMemory by lazy { context.getSharedPreferences("hls_streams", Context.MODE_PRIVATE) }
+
+    /** True when the current source was opened as HLS only because [hlsMemory] said so. */
+    private var mimeFromMemory = false
+
+    /** True while the current source plays as HLS after the container sniff failed; remembered once it starts. */
+    private var learnHls = false
 
     /** Audio / subtitle choice per channel (keyed by the channel's stream URL), restored when it plays again. */
     private val trackPrefs by lazy { context.getSharedPreferences("track_choices", Context.MODE_PRIVATE) }
@@ -195,6 +211,7 @@ class PlayerController @Inject constructor(
                         if (sources.size > 1) _readySource.tryEmit(ReadySource(r.url, sources[sourceIndex.mod(sources.size)], sourceIndex))
                     }
                 }
+                if (learnHls && !startedPlaying) _current.value?.url?.let { hlsMemory.edit().putBoolean(streamKey(it), true).apply() }
                 startedPlaying = true
             } else if (playbackState == Player.STATE_BUFFERING && startedPlaying) {
                 onRebuffer()
@@ -307,7 +324,7 @@ class PlayerController @Inject constructor(
             req.referrer?.let { put("Referer", it) }
         }
         // Per-channel User-Agent / Referer / headers (spec §8.4).
-        httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else okHttp)
+        httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else playerHttp)
             .setUserAgent(req.userAgent ?: HttpDefaults.USER_AGENT)
             .setDefaultRequestProperties(headers)
         openSource(req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0)), req.startPositionMs)
@@ -325,6 +342,7 @@ class PlayerController @Inject constructor(
         sourceIndex = index.mod(sources.size)
         val url = sources[sourceIndex]
         hlsFallbackTried = false
+        learnHls = false
         pausedAtMs = 0L
         startedPlaying = false
         rebuffers.clear()
@@ -333,7 +351,9 @@ class PlayerController @Inject constructor(
         updateMulticastLock(url)
         val p = obtainPlayer()
         resetTracks(p)
-        p.setMediaItem(req.toMediaItem(url), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
+        mimeFromMemory = url.guessMimeType() == null && hlsMemory.getBoolean(streamKey(url), false)
+        val mime = if (mimeFromMemory) MimeTypes.APPLICATION_M3U8 else null
+        p.setMediaItem(req.toMediaItem(url, mime), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
         stallJob?.cancel()
@@ -479,7 +499,22 @@ class PlayerController @Inject constructor(
         val req = _current.value ?: return false
         if (hlsFallbackTried || e.errorCode !in CONTAINER_ERRORS || req.url.guessMimeType() != null) return false
         hlsFallbackTried = true
+        learnHls = true
         p.setMediaItem(req.toMediaItem(req.url, MimeTypes.APPLICATION_M3U8), if (req.startPositionMs > 0) req.startPositionMs else C.TIME_UNSET)
+        p.prepare()
+        p.playWhenReady = true
+        return true
+    }
+
+    /** A stream remembered as HLS that no longer parses as HLS: forget it and open it plainly once. */
+    private fun tryForgetHls(e: PlaybackException, p: ExoPlayer): Boolean {
+        val req = _current.value ?: return false
+        if (!mimeFromMemory || e.errorCode !in CONTAINER_ERRORS + MANIFEST_ERRORS) return false
+        mimeFromMemory = false
+        learnHls = false
+        hlsFallbackTried = true
+        hlsMemory.edit().remove(streamKey(req.url)).apply()
+        p.setMediaItem(req.toMediaItem(req.url), if (req.startPositionMs > 0) req.startPositionMs else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
         return true
@@ -487,6 +522,7 @@ class PlayerController @Inject constructor(
 
     private fun handleError(e: PlaybackException) {
         val p = _player.value ?: return
+        if (tryForgetHls(e, p)) return
         if (tryHlsFallback(e, p)) return
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             // A broken live playlist (media sequence jumping ahead) lands here over and over: count it as a stutter.
@@ -600,7 +636,10 @@ class PlayerController @Inject constructor(
         private const val REQUEST_CLOCK_MAX_MS = 30_000L
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
-        private const val SOURCE_STALL_MS = 12_000L
+        private const val SOURCE_STALL_MS = 6_000L
+
+        /** Connect timeout of the player's HTTP client, in seconds. */
+        private const val PLAYER_CONNECT_TIMEOUT_S = 5L
         /** A live stream paused longer than this is reopened at the live edge on resume. */
         private const val LIVE_RESUME_RELOAD_MS = 3_000L
 
@@ -617,6 +656,11 @@ class PlayerController @Inject constructor(
         private val CONTAINER_ERRORS = setOf(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        )
+
+        private val MANIFEST_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
         )
 
         private val DECODER_ERRORS = setOf(
@@ -651,12 +695,22 @@ internal fun PlaybackError.isRecoverable(): Boolean = when (this) {
     else -> false
 }
 
+/**
+ * Key for a stream in [PlayerController]'s HLS memory: a hash of the URL without its query and fragment (tokens change,
+ * the stream does not). Hashed so stream URLs, which can carry account credentials, are never written to disk.
+ */
+internal fun streamKey(url: String): String {
+    val bytes = url.substringBefore('#').substringBefore('?').toByteArray(Charsets.UTF_8)
+    return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}
+
 internal data class BufferDurations(val minMs: Int, val maxMs: Int, val startMs: Int, val rebufferMs: Int)
 
 internal fun BufferProfile.durations(): BufferDurations = when (this) {
     BufferProfile.LOW_LATENCY -> BufferDurations(2_000, 10_000, 500, 1_000)
-    BufferProfile.BALANCED -> BufferDurations(15_000, 50_000, 2_500, 5_000)
-    BufferProfile.STABLE -> BufferDurations(30_000, 120_000, 5_000, 10_000)
+    // Start as soon as ~1 s is buffered (Media3's default waits 2.5 s); the larger min/max still build a deep buffer.
+    BufferProfile.BALANCED -> BufferDurations(15_000, 50_000, 1_000, 2_500)
+    BufferProfile.STABLE -> BufferDurations(30_000, 120_000, 2_000, 5_000)
 }
 
 /** Restricts MediaCodec to software implementations for the “仅软件解码” switch. */

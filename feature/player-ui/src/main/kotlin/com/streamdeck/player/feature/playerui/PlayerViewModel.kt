@@ -583,7 +583,7 @@ class PlayerViewModel @Inject constructor(
         private const val NUMBER_MISS_SHOW_MS = 1_500L
 
         /** Quiet time after the last ▲▼ before the zapped-to channel actually starts. */
-        const val ZAP_COMMIT_MS = 450L
+        const val ZAP_COMMIT_MS = 300L
 
         /** Pseudo group id of the favourites tab in the channel list. */
         const val FAVORITES_GROUP = -1L
