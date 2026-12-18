@@ -15,8 +15,8 @@ android {
         applicationId = "com.streamdeck.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 62
-        versionName = "0.18.7"
+        versionCode = 63
+        versionName = "0.18.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
