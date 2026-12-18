@@ -65,8 +65,8 @@ import com.streamdeck.player.core.designsystem.R as DR
 import kotlinx.coroutines.delay
 
 /**
- * TV home (design 4). The hero follows the focused card; rows are favourites, recently watched and the first
- * groups. [onOpenGuide] opens the per-channel programme list (navigation is owned by the app module).
+ * TV home (design 4). The hero follows the focused card; rows are favourites, recently watched and every
+ * group. [onOpenGuide] opens the per-channel programme list (navigation is owned by the app module).
  */
 @Composable
 fun TvHomeScreen(

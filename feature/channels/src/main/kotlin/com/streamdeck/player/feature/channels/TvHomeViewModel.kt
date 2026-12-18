@@ -24,7 +24,7 @@ import javax.inject.Inject
 /** One horizontal row of the TV home. */
 data class TvRow(val key: String, val title: String?, val titleRes: Int?, val count: Int?, val items: List<ChannelListItem>)
 
-/** TV home (design 4): hero + rows (favourites, recently watched, then the first groups). */
+/** TV home (design 4): hero + rows (favourites, recently watched, then every group of the playlist). */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TvHomeViewModel @Inject constructor(
@@ -44,7 +44,7 @@ class TvHomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val rows: StateFlow<List<TvRow>?> = active.flatMapLatest { p ->
-        if (p == null) flowOf(emptyList()) else channels.groups(p.id).flatMapLatest { groups -> rowsFor(p.id, groups.take(GROUP_ROWS)) }
+        if (p == null) flowOf(emptyList()) else channels.groups(p.id).flatMapLatest { groups -> rowsFor(p.id, groups) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private fun rowsFor(pid: Long, groups: List<ChannelGroupEntity>) = combine(
@@ -58,6 +58,5 @@ class TvHomeViewModel @Inject constructor(
 
     private companion object {
         const val ROW_LIMIT = 30
-        const val GROUP_ROWS = 6
     }
 }
