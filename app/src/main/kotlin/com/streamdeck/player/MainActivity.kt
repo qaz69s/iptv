@@ -91,6 +91,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         rememberSplashTheme()
+        showLastCrash()
         addOnPictureInPictureModeChangedListener { info ->
             pip.inPip.value = info.isInPictureInPictureMode
             if (info.isInPictureInPictureMode) {
@@ -268,21 +269,28 @@ class MainActivity : FragmentActivity() {
         val rect = pip.sourceRect.value.takeIf { !pip.playerScreenVisible.value && mini.info.value != null }
         runCatching { enterPictureInPictureMode(pipParams(autoEnter = false, rect = rect)) }
     }
+
+    /** Shows (once) the stack trace saved by the last crash, selectable so it can be copied into a bug report. */
+    private fun showLastCrash() {
+        val f = filesDir.resolve(StreamDeckApp.CRASH_FILE)
+        if (!f.exists()) return
+        val text = runCatching { f.readText() }.getOrDefault("")
+        f.delete()
+        if (text.isBlank()) return
+        val view = android.widget.TextView(this).apply {
+            this.text = text.take(6_000)
+            setTextIsSelectable(true)
+            textSize = 11f
+            setPadding(40, 24, 40, 24)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("上次崩溃日志")
+            .setView(android.widget.ScrollView(this).apply { addView(view) })
+            .setPositiveButton("复制") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
 }
-
-private const val PIP_PARAMS_SETTLE_MS = 150L
-
-/** Splash styles by [theme row × accent], see res/values/splash_themes.xml. */
-private val SPLASH_STYLES = intArrayOf(
-    R.style.Theme_StreamDeck_Starting_S0, R.style.Theme_StreamDeck_Starting_S1, R.style.Theme_StreamDeck_Starting_S2, R.style.Theme_StreamDeck_Starting_S3, R.style.Theme_StreamDeck_Starting_S4,
-    R.style.Theme_StreamDeck_Starting_L0, R.style.Theme_StreamDeck_Starting_L1, R.style.Theme_StreamDeck_Starting_L2, R.style.Theme_StreamDeck_Starting_L3, R.style.Theme_StreamDeck_Starting_L4,
-    R.style.Theme_StreamDeck_Starting_D0, R.style.Theme_StreamDeck_Starting_D1, R.style.Theme_StreamDeck_Starting_D2, R.style.Theme_StreamDeck_Starting_D3, R.style.Theme_StreamDeck_Starting_D4,
-    R.style.Theme_StreamDeck_Starting_A0, R.style.Theme_StreamDeck_Starting_A1, R.style.Theme_StreamDeck_Starting_A2, R.style.Theme_StreamDeck_Starting_A3, R.style.Theme_StreamDeck_Starting_A4,
-)
-
-private const val ACTION_PIP_PREVIOUS = "com.streamdeck.player.PIP_PREVIOUS"
-private const val ACTION_PIP_TOGGLE = "com.streamdeck.player.PIP_TOGGLE"
-private const val ACTION_PIP_NEXT = "com.streamdeck.player.PIP_NEXT"
-private const val REQ_PIP_PREVIOUS = 101
-private const val REQ_PIP_TOGGLE = 102
-private const val REQ_PIP_NEXT = 103
