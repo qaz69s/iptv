@@ -37,7 +37,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     api(project(":core:datastore"))
-    implementation(libs.tv.material)
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette)
     androidTestImplementation(platform(libs.compose.bom))

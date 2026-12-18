@@ -70,7 +70,7 @@ fun BoxScope.TvSchedulePanel(
             runCatching { focus.requestFocus() }
         }
         Column(
-            Modifier.fillMaxHeight().width(PANEL_WIDTH).padding(16.dp)
+            Modifier.fillMaxHeight().width(PANEL_WIDTH + 32.dp).padding(start = 16.dp, top = TvSafeVertical, end = TvSafeHorizontal, bottom = TvSafeVertical)
                 .background(p.card, RoundedCornerShape(16.dp)).padding(vertical = 12.dp),
         ) {
             Text(

@@ -42,6 +42,8 @@ data class AppSettings(
     val lockSettings: Boolean = false,
     val lockEditor: Boolean = false,
     val logoShape: LogoShape = LogoShape.ROUNDED,
+    /** Remote ▲ / CH+ zap direction: false = ▲ goes to the previous (lower-numbered) channel, true = the next one. */
+    val invertZapKeys: Boolean = false,
 )
 
 data class LastChannel(val playlistId: Long, val uniqueKey: String)

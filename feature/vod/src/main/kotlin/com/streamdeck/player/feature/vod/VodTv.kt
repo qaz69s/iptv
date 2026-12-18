@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.streamdeck.player.feature.vod
 
 import androidx.compose.foundation.background
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -117,7 +120,7 @@ internal fun TvVodHome(vm: VodHomeViewModel, onOpen: (Long, String, Long) -> Uni
                     stringResource(R.string.categories), color = p.textTertiary, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(top = 24.dp, bottom = 8.dp, start = 8.dp),
                 )
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(Modifier.weight(1f).focusRestorer(), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item(key = "all") { TvSideItem(stringResource(R.string.all), category == null, null) { vm.category.value = null } }
                     items(categories, key = { it.categoryId }) { c -> TvSideItem(c.name, category == c.categoryId, null) { vm.category.value = c.categoryId } }
                 }
@@ -188,7 +191,7 @@ private fun <T : Any> TvPosterGrid(items: LazyPagingItems<T>, key: (T) -> Any, h
         items.itemCount == 0 -> EmptyState(stringResource(R.string.vod_empty_hint), title = stringResource(R.string.vod_empty), icon = Icons.Outlined.Movie)
         else -> LazyVerticalGrid(
             GridCells.Adaptive(168.dp),
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().focusRestorer(),
             contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -204,7 +207,7 @@ private fun TvContinueRail(list: List<Pair<VodItemEntity, VodProgressEntity>>, o
     val p = SdTheme.palette
     Column {
         SectionHeader(stringResource(R.string.continue_watching), count = list.size)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
+        LazyRow(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
             items(list, key = { it.first.id }) { (m, pr) ->
                 FocusSurface(
                     onClick = { onOpen(m.streamId) }, modifier = Modifier.width(320.dp), shape = RoundedCornerShape(18.dp), container = p.card,
@@ -293,7 +296,7 @@ internal fun TvVodDetail(state: DetailState, progress: Map<String, VodProgressEn
                         Text(stringResource(R.string.no_episodes), color = p.textSecondary, style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(start = 72.dp, top = 32.dp))
                     } else {
-                        LazyRow(contentPadding = PaddingValues(start = 72.dp, end = 56.dp, top = 28.dp, bottom = 4.dp),
+                        LazyRow(Modifier.focusRestorer(), contentPadding = PaddingValues(start = 72.dp, end = 56.dp, top = 28.dp, bottom = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(seasons) { n -> SdChip(stringResource(R.string.season_n, n), selected = n == current, onClick = { vm.season.value = n }) }
                         }

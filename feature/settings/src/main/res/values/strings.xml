@@ -116,4 +116,6 @@
     <string name="epg_no_guide">No enabled playlist has a guide (EPG) URL.</string>
     <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
+    <string name="invert_zap_keys">Invert channel keys</string>
+    <string name="invert_zap_keys_hint">▲ / CH+ goes to the next channel instead of the previous one</string>
 </resources>

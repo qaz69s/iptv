@@ -404,16 +404,16 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
 
 /** One stream fact as a small tag; HDR / Dolby get a gold fill so they read as the premium bits they are. */
 @Composable
-private fun StreamTag(text: String, highlighted: Boolean) {
+internal fun StreamTag(text: String, highlighted: Boolean, large: Boolean = false) {
     val p = SdTheme.palette
-    val shape = RoundedCornerShape(5.dp)
+    val shape = RoundedCornerShape(if (large) 6.dp else 5.dp)
     Text(
         text,
         color = if (highlighted) Color(0xFF1A1300) else p.textSecondary,
-        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier
             .then(if (highlighted) Modifier.background(Color(0xFFE8C46A), shape) else Modifier.border(1.dp, p.stroke, shape))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = if (large) 8.dp else 6.dp, vertical = if (large) 3.dp else 2.dp),
     )
 }
 

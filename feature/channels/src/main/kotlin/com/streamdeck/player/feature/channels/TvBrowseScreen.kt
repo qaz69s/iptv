@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.streamdeck.player.feature.channels
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -66,11 +69,11 @@ fun TvBrowseScreen(
         EmptyState(stringResource(R.string.no_playlists), actionLabel = stringResource(R.string.add_playlist), onAction = onAddPlaylist)
         return
     }
-    Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 28.dp, end = 32.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 27.dp, end = 48.dp)) {
         Column(Modifier.width(300.dp).fillMaxHeight()) {
             Text(active?.name ?: stringResource(R.string.playlists), style = MaterialTheme.typography.headlineSmall, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             SdSearchField(query, { vm.query.value = it }, stringResource(R.string.search_hint), Modifier.padding(vertical = 14.dp).focusRequester(searchFocus))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.focusRestorer(), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "all") { GroupItem(stringResource(R.string.all_channels), counts.total, filter == GroupFilter.All) { vm.filter.value = GroupFilter.All } }
                 item(key = "fav") { GroupItem(stringResource(R.string.favorites), counts.favorites, filter == GroupFilter.Favorites) { vm.filter.value = GroupFilter.Favorites } }
                 item(key = "recent") { GroupItem(stringResource(R.string.recent), null, filter == GroupFilter.Recent) { vm.filter.value = GroupFilter.Recent } }
@@ -87,7 +90,7 @@ fun TvBrowseScreen(
                 refresh is LoadState.Loading && items.itemCount == 0 -> LoadingState()
                 refresh is LoadState.Error -> ErrorState(refresh.error.message.orEmpty(), items::retry)
                 items.itemCount == 0 -> EmptyState(stringResource(R.string.no_channels))
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
+                else -> LazyColumn(Modifier.focusRestorer(), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
                     items(items.itemCount, key = items.itemKey { it.channel.id }) { i ->
                         val item = items[i] ?: return@items
                         TvChannelRow(item, onPlay, vm::toggleFavorite)

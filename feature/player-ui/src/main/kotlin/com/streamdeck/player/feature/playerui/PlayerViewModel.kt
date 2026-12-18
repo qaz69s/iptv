@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -60,6 +61,12 @@ sealed interface EpgRefresh {
     data class Done(val count: Int) : EpgRefresh
     data class Failed(val reason: String) : EpgRefresh
 }
+
+/** Channel the remote is zapping to, with its now-playing title when the guide has one. */
+data class ZapPreview(val channel: ChannelEntity, val nowTitle: String?)
+
+/** Digits typed on the remote and the channel they point at ([channel] null = no channel on that number). */
+data class NumberMatch(val number: Int, val channel: ChannelEntity?)
 
 /** Active catch-up window in real UTC ms; null = live. */
 data class CatchupWindow(val start: Long, val end: Long)
@@ -272,6 +279,7 @@ class PlayerViewModel @Inject constructor(
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
+        _channel.value?.takeIf { it.id != c.id && _vodTitle.value == null }?.let { recallChannel = it }
         _channel.value = c
         _catchup.value = null
         rememberChannel(c)
@@ -364,6 +372,70 @@ class PlayerViewModel @Inject constructor(
     fun next() { viewModelScope.launch { _channel.value?.let { channels.next(it, parental.isUnlocked()) }?.let { playLive(it) } } }
     fun previous() { viewModelScope.launch { _channel.value?.let { channels.previous(it, parental.isUnlocked()) }?.let { playLive(it) } } }
 
+    private val _zapPreview = MutableStateFlow<ZapPreview?>(null)
+
+    /** Channel the remote is zapping towards; only committed to the player once the keys go quiet ([ZAP_COMMIT_MS]). */
+    val zapPreview: StateFlow<ZapPreview?> = _zapPreview.asStateFlow()
+    private var zapJob: Job? = null
+    private var zapSeq = 0
+
+    /**
+     * Remote ▲▼ / CH± zapping: each press moves the preview one channel ([forward] = next) and the stream is only
+     * opened [ZAP_COMMIT_MS] after the last press, so a quick run of presses never starts a stream per channel.
+     */
+    fun zap(forward: Boolean) {
+        val seq = ++zapSeq
+        val from = _zapPreview.value?.channel ?: _channel.value ?: return
+        zapJob?.cancel()
+        zapJob = viewModelScope.launch {
+            val unlocked = parental.isUnlocked()
+            val target = (if (forward) channels.next(from, unlocked) else channels.previous(from, unlocked)) ?: return@launch
+            if (seq != zapSeq) return@launch
+            _zapPreview.value = ZapPreview(target, null)
+            // Now-playing title for the banner; a missing guide just leaves it out.
+            val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
+            if (seq == zapSeq && now != null) _zapPreview.value = ZapPreview(target, now)
+            delay(ZAP_COMMIT_MS)
+            if (seq != zapSeq) return@launch
+            _zapPreview.value = null
+            if (target.id != _channel.value?.id || _catchup.value != null) playLive(target)
+        }
+    }
+
+    /** Channel watched before the current one (remote LAST / OK held on live); null until a second channel played. */
+    private var recallChannel: ChannelEntity? = null
+
+    /** Jumps back to the previously watched channel; false when there is none. */
+    fun recall(): Boolean {
+        val c = recallChannel ?: return false
+        zapJob?.cancel()
+        _zapPreview.value = null
+        viewModelScope.launch { channels.get(c.id)?.takeIf { !it.pending }.let { it ?: channels.byKey(c.playlistId, c.uniqueKey) }?.let { playLive(it) } }
+        return true
+    }
+
+    val canRecall: Boolean get() = recallChannel != null
+
+    private val _numberMatch = MutableStateFlow<NumberMatch?>(null)
+
+    /** Channel the digits typed so far point at (shown under the number while typing). */
+    val numberMatch: StateFlow<NumberMatch?> = _numberMatch.asStateFlow()
+    private var numberLookup: Job? = null
+
+    private fun lookupNumber(text: String) {
+        numberLookup?.cancel()
+        val n = text.toIntOrNull()
+        val pid = _channel.value?.playlistId
+        if (n == null || pid == null) {
+            _numberMatch.value = null
+            return
+        }
+        numberLookup = viewModelScope.launch {
+            val c = channels.byNumber(pid, n, parental.isUnlocked())
+            if (_numberInput.value == text) _numberMatch.value = NumberMatch(n, c)
+        }
+    }
+
     fun toggleFavorite() {
         val c = _channel.value ?: return
         viewModelScope.launch { library.setFavorite(c, !isFavorite.value) }
@@ -372,6 +444,7 @@ class PlayerViewModel @Inject constructor(
     /** Remote-control digit entry: commits automatically after [NUMBER_TIMEOUT_MS] of inactivity (spec §4.2). */
     fun digit(d: Int) {
         _numberInput.value = (_numberInput.value + d).takeLast(MAX_DIGITS)
+        lookupNumber(_numberInput.value)
         numberJob?.cancel()
         numberJob = viewModelScope.launch {
             delay(NUMBER_TIMEOUT_MS)
@@ -381,10 +454,24 @@ class PlayerViewModel @Inject constructor(
 
     fun commitNumber() {
         numberJob?.cancel()
+        numberLookup?.cancel()
         val n = _numberInput.value.toIntOrNull()
         _numberInput.value = ""
+        _numberMatch.value = null
         val pid = _channel.value?.playlistId ?: return
-        if (n != null) viewModelScope.launch { channels.byNumber(pid, n, parental.isUnlocked())?.let { playLive(it) } }
+        if (n != null) {
+            viewModelScope.launch {
+                val c = channels.byNumber(pid, n, parental.isUnlocked())
+                if (c != null) {
+                    playLive(c)
+                } else {
+                    // Nothing on that number: say so for a moment instead of silently doing nothing.
+                    _numberMatch.value = NumberMatch(n, null)
+                    delay(NUMBER_MISS_SHOW_MS)
+                    if (_numberInput.value.isEmpty()) _numberMatch.value = null
+                }
+            }
+        }
     }
 
     fun setAspect(mode: AspectMode) { _aspect.value = mode }
@@ -492,6 +579,10 @@ class PlayerViewModel @Inject constructor(
         private const val KEY_PLAYLIST_ID = "playingPlaylistId"
         private const val KEY_UNIQUE_KEY = "playingUniqueKey"
         const val NUMBER_TIMEOUT_MS = 1_500L
+        private const val NUMBER_MISS_SHOW_MS = 1_500L
+
+        /** Quiet time after the last ▲▼ before the zapped-to channel actually starts. */
+        const val ZAP_COMMIT_MS = 450L
 
         /** Pseudo group id of the favourites tab in the channel list. */
         const val FAVORITES_GROUP = -1L
