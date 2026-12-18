@@ -118,4 +118,8 @@
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
     <string name="invert_zap_keys">Invert channel keys</string>
     <string name="invert_zap_keys_hint">▲ / CH+ goes to the next channel instead of the previous one</string>
+    <string name="preload_neighbours">Preload neighbouring channels</string>
+    <string name="preload_neighbours_hint">Channels above and below start instantly; uses some extra bandwidth for 90 s after each switch (Wi-Fi / Ethernet only)</string>
+    <string name="fast_first_frame">Fast first picture</string>
+    <string name="fast_first_frame_hint">TS streams show a picture before the next full key frame; the first second may look smeared</string>
 </resources>

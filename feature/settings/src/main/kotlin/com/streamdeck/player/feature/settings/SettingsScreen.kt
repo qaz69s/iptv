@@ -184,6 +184,10 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                         trailing = { SdSwitch(s.autoplayNext) }) { vm.update { it.copy(autoplayNext = !s.autoplayNext) } }
                     SettingsRow(stringResource(R.string.invert_zap_keys), icon = Icons.Default.SwapVert, tint = p.hueBlue, hint = stringResource(R.string.invert_zap_keys_hint),
                         trailing = { SdSwitch(s.invertZapKeys) }) { vm.update { it.copy(invertZapKeys = !s.invertZapKeys) } }
+                    SettingsRow(stringResource(R.string.preload_neighbours), icon = Icons.Default.Update, tint = p.hueGreen, hint = stringResource(R.string.preload_neighbours_hint),
+                        trailing = { SdSwitch(s.preloadNeighbours) }) { vm.update { it.copy(preloadNeighbours = !s.preloadNeighbours) } }
+                    SettingsRow(stringResource(R.string.fast_first_frame), icon = Icons.Default.PlayArrow, tint = p.hueAmber, hint = stringResource(R.string.fast_first_frame_hint),
+                        trailing = { SdSwitch(s.fastFirstFrame) }) { vm.update { it.copy(fastFirstFrame = !s.fastFirstFrame) } }
                     SettingsRow(stringResource(R.string.allow_metered), icon = Icons.Default.DataUsage, tint = p.hueAmber, hint = stringResource(R.string.allow_metered_hint), divider = false,
                         trailing = { SdSwitch(s.allowMetered) }) { vm.update { it.copy(allowMetered = !s.allowMetered) } }
                 }

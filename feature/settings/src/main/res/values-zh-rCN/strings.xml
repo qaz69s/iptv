@@ -118,4 +118,8 @@
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
     <string name="invert_zap_keys">反转换台方向</string>
     <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
+    <string name="preload_neighbours">预加载相邻频道</string>
+    <string name="preload_neighbours_hint">上下相邻频道秒开；每次换台后 90 秒内会多用一些流量（仅 Wi-Fi / 有线）</string>
+    <string name="fast_first_frame">快速出画</string>
+    <string name="fast_first_frame_hint">TS 流不等下一个完整关键帧就出画面，开头一秒可能略有花屏</string>
 </resources>

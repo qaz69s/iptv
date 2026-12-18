@@ -44,6 +44,10 @@ data class AppSettings(
     val logoShape: LogoShape = LogoShape.ROUNDED,
     /** Remote ▲ / CH+ zap direction: false = ▲ goes to the previous (lower-numbered) channel, true = the next one. */
     val invertZapKeys: Boolean = false,
+    /** Keep the channels either side of the playing one prepared, so ▲▼ zapping starts them instantly. */
+    val preloadNeighbours: Boolean = true,
+    /** Raw TS streams show a picture from the first decodable frame instead of waiting for the next IDR frame. */
+    val fastFirstFrame: Boolean = true,
 )
 
 data class LastChannel(val playlistId: Long, val uniqueKey: String)

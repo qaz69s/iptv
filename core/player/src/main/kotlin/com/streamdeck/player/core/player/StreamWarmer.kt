@@ -25,6 +25,9 @@ data class WarmTarget(
     val userAgent: String? = null,
     val headers: Map<String, String> = emptyMap(),
     val allowCleartext: Boolean = false,
+    /** Channel name and logo, shown by the player / media session when a preloaded target starts playing. */
+    val title: String? = null,
+    val artworkUrl: String? = null,
 )
 
 /**

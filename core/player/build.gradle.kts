@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.media3.okhttp)
     implementation(libs.media3.ffmpeg)
     implementation(libs.coroutines.android)
+    implementation(libs.androidx.lifecycle.process)
 
     testImplementation(libs.junit5.api)
     testRuntimeOnly(libs.junit5.launcher)

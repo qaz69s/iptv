@@ -20,6 +20,12 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.TrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.streamdeck.player.core.common.ReconnectPolicy
 import com.streamdeck.player.core.common.ReconnectSession
 import com.streamdeck.player.core.datastore.BufferProfile
@@ -47,6 +53,8 @@ import javax.inject.Singleton
 internal data class PlayerConfig(
     val decoder: DecoderMode = DecoderMode.HARDWARE_PREFERRED,
     val buffer: BufferProfile = BufferProfile.BALANCED,
+    val preloadNeighbours: Boolean = true,
+    val fastFirstFrame: Boolean = true,
 )
 
 /**
@@ -165,7 +173,7 @@ class PlayerController @Inject constructor(
             }
         }
         scope.launch {
-            settings.settings.map { Triple(PlayerConfig(it.decoder, it.buffer), it.reconnectMax, it.allowMetered) }
+            settings.settings.map { Triple(PlayerConfig(it.decoder, it.buffer, it.preloadNeighbours, it.fastFirstFrame), it.reconnectMax, it.allowMetered) }
                 .distinctUntilChanged()
                 .collect { (cfg, max, metered) ->
                     config = cfg
@@ -176,6 +184,25 @@ class PlayerController @Inject constructor(
         scope.launch {
             network.online.collect { online -> if (online && _state.value is PlaybackState.Reconnecting) retryNow() }
         }
+        // While the app is in front, the player keeps its decoders between streams (opening a channel from the list
+        // after leaving the player skips the decoder set-up); they are given back as soon as the app goes away.
+        // Posted (not immediate): registering replays onStart at once, which must not run before construction ends.
+        scope.launch(Dispatchers.Main) {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+                object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = setAppInFront(true)
+                    override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = setAppInFront(false)
+                },
+            )
+        }
+    }
+
+    private var appInFront = false
+
+    private fun setAppInFront(inFront: Boolean) {
+        appInFront = inFront
+        _player.value?.setForegroundMode(inFront)
+        if (!inFront) clearPreloads()
     }
 
     /** Returns the player, (re)building it if settings that require a new instance have changed. */
@@ -184,6 +211,7 @@ class PlayerController @Inject constructor(
         if (existing != null && builtWith == config) return existing
         val position = existing?.currentPosition
         val item = existing?.currentMediaItem
+        preloader.detach()
         existing?.release()
         val created = build(config)
         builtWith = config
@@ -207,6 +235,9 @@ class PlayerController @Inject constructor(
         val load = AdaptiveStartLoadControl(b, FAST_START_MS, fastStart = { fastStartAllowed() })
         val upstream = DataSource.Factory { httpFactory.createDataSource() }
         val dataSource = DefaultDataSource.Factory(context, upstream)
+        extractors = DefaultExtractorsFactory().setTsExtractorFlags(
+            if (cfg.fastFirstFrame) DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES else 0,
+        )
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         // Adaptive (multi-bitrate) HLS: start on a mid rung (~540p) instead of guessing 1080p, so the first 4 s segment is
         // ~1.3 MB rather than ~3 MB; the meter then learns the real speed and steps up after a few seconds of play.
@@ -215,25 +246,67 @@ class PlayerController @Inject constructor(
             .setInitialBitrateEstimate(if (saved in SAVED_BITRATE_RANGE) saved else INITIAL_BITRATE_ESTIMATE)
             .build()
         this.meter = meter
-        val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
-            context,
-            androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
-                QUALITY_UP_AFTER_MS, QUALITY_DOWN_WITHIN_MS, RETAIN_AFTER_DISCARD_MS, BANDWIDTH_FRACTION,
-            ),
-        )
-        return ExoPlayer.Builder(context, renderers)
-            .setBandwidthMeter(meter)
-            .setTrackSelector(selector)
-            .setLoadControl(load)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+        // A factory, not an instance: with preloading the preload manager and the player each need their own selector.
+        val selectors = TrackSelector.Factory { ctx ->
+            DefaultTrackSelector(
+                ctx,
+                AdaptiveTrackSelection.Factory(QUALITY_UP_AFTER_MS, QUALITY_DOWN_WITHIN_MS, RETAIN_AFTER_DISCARD_MS, BANDWIDTH_FRACTION),
+            )
+        }
+        val sources = DefaultMediaSourceFactory(dataSource, extractors)
+        val builder = ExoPlayer.Builder(context, renderers)
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+        // Neighbour preloading shares the player's load control, bandwidth meter and playback thread, so a preloaded
+        // channel is handed over as is. Not on 1 GB boxes, where the extra buffers would compete with the playing one.
+        val player = if (cfg.preloadNeighbours && !lowRam) {
+            val pm = DefaultPreloadManager.Builder(context, NeighbourPreloader.statusControl)
+                .setMediaSourceFactory(sources)
+                .setRenderersFactory(renderers)
+                .setTrackSelectorFactory(selectors)
+                .setLoadControl(load)
+                .setBandwidthMeter(meter)
+            pm.buildExoPlayer(builder).also { preloader.attach(pm.build()) }
+        } else {
+            builder.setBandwidthMeter(meter)
+                .setTrackSelector(selectors.createTrackSelector(context))
+                .setLoadControl(load)
+                .setMediaSourceFactory(sources)
+                .build()
+        }
+        return player.apply {
+            addListener(listener)
+            addAnalyticsListener(analytics)
+            setForegroundMode(appInFront)
+        }
+    }
+
+    private var extractors = DefaultExtractorsFactory()
+    private val preloader = NeighbourPreloader(scope, network::isMetered) { t ->
+        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactoryFor(t)), extractors).createMediaSource(t.toMediaItem())
+    }
+
+    /**
+     * Prepares the channels either side of the one playing, so zapping to one starts it at once (see
+     * [NeighbourPreloader]). False when preloading is off (setting, low-RAM device, metered network): warm them instead.
+     */
+    fun preloadNeighbours(targets: List<WarmTarget>): Boolean = preloader.preload(targets)
+
+    private fun clearPreloads() = preloader.clear()
+
+    private fun httpFactoryFor(t: WarmTarget): OkHttpDataSource.Factory =
+        OkHttpDataSource.Factory(if (t.allowCleartext) cleartextClient else playerHttp)
+            .setUserAgent(t.userAgent ?: HttpDefaults.USER_AGENT)
+            .setDefaultRequestProperties(t.headers)
+
+    private fun WarmTarget.toMediaItem(): MediaItem {
+        val mime = url.guessMimeType() ?: MimeTypes.APPLICATION_M3U8.takeIf { hlsMemory.getBoolean(streamKey(url), false) }
+        return MediaItem.Builder()
+            .setUri(Uri.parse(url))
+            .setMimeType(mime)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtworkUri(artworkUrl?.let(Uri::parse)).build())
             .build()
-            .apply {
-                addListener(listener)
-                addAnalyticsListener(analytics)
-            }
     }
 
     /** Separate estimates for Wi-Fi / Ethernet and mobile data: one network's speed says little about the other. */
@@ -251,6 +324,7 @@ class PlayerController @Inject constructor(
             eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
             mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
         ) {
+            markLine(StartupPhase.MEDIA)
             val f = mediaLoadData.trackFormat ?: return
             if (mediaLoadData.trackType != C.TRACK_TYPE_VIDEO && mediaLoadData.trackType != C.TRACK_TYPE_DEFAULT) return
             val br = if (f.bitrate > 0) f.bitrate else f.averageBitrate
@@ -267,6 +341,14 @@ class PlayerController @Inject constructor(
             if (bitrateEstimate !in SAVED_BITRATE_RANGE || now - lastBandwidthSaveMs < BANDWIDTH_SAVE_EVERY_MS) return
             lastBandwidthSaveMs = now
             netPrefs.edit().putLong(bandwidthKey(), bitrateEstimate).apply()
+        }
+
+        override fun onLoadCompleted(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+            if (mediaLoadData.dataType == C.DATA_TYPE_MANIFEST) markLine(StartupPhase.PLAYLIST)
         }
 
         override fun onLoadStarted(
@@ -313,6 +395,7 @@ class PlayerController @Inject constructor(
     private fun probeBackups(req: StreamRequest, sources: List<String>, playing: Int) {
         probeJob?.cancel()
         aliveBackups.clear()
+        probeMs.clear()
         if (!req.isLive || sources.size < 2) return
         val headers = buildMap { putAll(req.headers); req.referrer?.let { put("Referer", it) } }
         val client = (if (req.allowCleartext) cleartextClient else playerHttp).newBuilder()
@@ -320,14 +403,51 @@ class PlayerController @Inject constructor(
         probeJob = scope.launch(Dispatchers.IO) {
             sources.withIndex().filter { it.index != playing }.take(MAX_PROBED_LINES).forEach { (i, url) ->
                 launch {
+                    val started = android.os.SystemClock.elapsedRealtime()
                     val ok = runCatching {
                         val r = okhttp3.Request.Builder().url(url).header("User-Agent", req.userAgent ?: HttpDefaults.USER_AGENT)
                             .apply { headers.forEach { (k, v) -> header(k, v) } }.build()
                         client.newCall(r).execute().use { resp -> resp.isSuccessful && (resp.body?.source()?.request(1) == true) }
                     }.getOrDefault(false)
-                    if (ok) aliveBackups += i
+                    if (ok) {
+                        aliveBackups += i
+                        probeMs[i] = android.os.SystemClock.elapsedRealtime() - started
+                    }
                 }
             }
+        }
+    }
+
+    /** How long each probed backup line took to answer its playlist / first bytes, by source index. */
+    private val probeMs = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
+    /** When the current line was opened, and how long it took to deliver its playlist (or first media); -1 = not yet. */
+    private var lineOpenedAtMs = 0L
+
+    @Volatile private var lineFirstMs = -1L
+
+    /** Marks a startup phase and, for the first answer of the line, how fast the line responded. */
+    private fun markLine(phase: StartupPhase) {
+        StartupClock.mark(phase)
+        if (lineFirstMs < 0 && lineOpenedAtMs > 0) lineFirstMs = android.os.SystemClock.elapsedRealtime() - lineOpenedAtMs
+    }
+
+    /**
+     * Once the line that started has played, compares how fast it answered with the backup lines probed meanwhile;
+     * a backup that answered in under half the time (and [FASTER_LINE_MARGIN_MS] sooner) becomes the channel's
+     * remembered line, so the next start opens the fastest line. The current playback is left alone.
+     */
+    private fun learnFasterLine(req: StreamRequest, playing: Int) {
+        val own = lineFirstMs.takeIf { it > 0 } ?: return
+        val probes = probeJob
+        scope.launch {
+            probes?.join()
+            if (request?.url != req.url) return@launch
+            val best = probeMs.entries.filter { it.key != playing }.minByOrNull { it.value } ?: return@launch
+            if (best.value * 2 >= own || own - best.value < FASTER_LINE_MARGIN_MS) return@launch
+            val url = usableSources(req).getOrNull(best.key) ?: return@launch
+            android.util.Log.i("SDStartup", "line ${best.key + 1} answered in ${best.value}ms vs ${own}ms: remembered for next time")
+            _readySource.tryEmit(ReadySource(req.url, url, best.key))
         }
     }
 
@@ -340,7 +460,10 @@ class PlayerController @Inject constructor(
                 if (!startedPlaying) {
                     request?.let { r ->
                         val sources = usableSources(r)
-                        if (sources.size > 1) _readySource.tryEmit(ReadySource(r.url, sources[sourceIndex.mod(sources.size)], sourceIndex))
+                        if (sources.size > 1) {
+                            _readySource.tryEmit(ReadySource(r.url, sources[sourceIndex.mod(sources.size)], sourceIndex))
+                            learnFasterLine(r, sourceIndex)
+                        }
                     }
                 }
                 if (learnHls && !startedPlaying) _current.value?.url?.let { hlsMemory.edit().putBoolean(streamKey(it), true).apply() }
@@ -351,7 +474,10 @@ class PlayerController @Inject constructor(
             }
             publish()
         }
-        override fun onRenderedFirstFrame() = StartupClock.setAwaitingFrame(false)
+        override fun onRenderedFirstFrame() {
+            StartupClock.mark(StartupPhase.FRAME)
+            StartupClock.setAwaitingFrame(false)
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) StartupClock.setAwaitingFrame(false)
             if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
@@ -434,7 +560,8 @@ class PlayerController @Inject constructor(
         startClockMs = if (requestedAtMs > 0 && now - requestedAtMs < REQUEST_CLOCK_MAX_MS) requestedAtMs else now
         requestedAtMs = 0L
         firstFrameMeasured = false
-        StartupClock.reset()
+        StartupClock.reset(startClockMs)
+        StartupClock.mark(StartupPhase.OPENED, now)
         StartupClock.setAwaitingFrame(true)
         streamBitrate = -1
         preconnect(req)
@@ -468,6 +595,8 @@ class PlayerController @Inject constructor(
             .setDefaultRequestProperties(headers)
         val first = req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
         openSource(first, req.startPositionMs)
+        // The old neighbours are of no use now; the new channel's are preloaded once it plays.
+        preloader.onChannelChanged()
         probeBackups(req, sources, first)
     }
 
@@ -494,7 +623,15 @@ class PlayerController @Inject constructor(
         resetTracks(p)
         mimeFromMemory = url.guessMimeType() == null && hlsMemory.getBoolean(streamKey(url), false)
         val mime = if (mimeFromMemory) MimeTypes.APPLICATION_M3U8 else null
-        p.setMediaItem(req.toMediaItem(url, mime), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
+        lineOpenedAtMs = android.os.SystemClock.elapsedRealtime()
+        lineFirstMs = -1L
+        val warm = if (startPositionMs <= 0) preloader.take(req, url) else null
+        if (warm != null) {
+            StartupClock.markPreloaded()
+            p.setMediaSource(warm)
+        } else {
+            p.setMediaItem(req.toMediaItem(url, mime), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
+        }
         p.prepare()
         p.playWhenReady = true
         stallJob?.cancel()
@@ -634,6 +771,7 @@ class PlayerController @Inject constructor(
         retryJob?.cancel()
         stallJob?.cancel()
         probeJob?.cancel()
+        clearPreloads()
         StartupClock.setAwaitingFrame(false)
         request = null
         _source.value = null
@@ -806,6 +944,9 @@ class PlayerController @Inject constructor(
         private const val PRECONNECT_TIMEOUT_S = 5L
         private const val PROBE_TIMEOUT_MS = 3_000L
         private const val MAX_PROBED_LINES = 2
+
+        /** A backup line must answer at least this much sooner than the playing one to become the remembered line. */
+        private const val FASTER_LINE_MARGIN_MS = 400L
 
         /** Failover after this long without progress when another line is known to answer. */
         private const val FAST_FAILOVER_MS = 3_000L

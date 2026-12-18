@@ -91,6 +91,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         lockEditor = this[K.lockEditor] ?: false,
         logoShape = this[K.logoShape].toEnum(LogoShape.ROUNDED),
         invertZapKeys = this[K.invertZapKeys] ?: false,
+        preloadNeighbours = this[K.preloadNeighbours] ?: true,
+        fastFirstFrame = this[K.fastFirstFrame] ?: true,
     )
 
     private fun MutablePreferences.write(s: AppSettings) {
@@ -117,6 +119,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         this[K.lockEditor] = s.lockEditor
         this[K.logoShape] = s.logoShape.name
         this[K.invertZapKeys] = s.invertZapKeys
+        this[K.preloadNeighbours] = s.preloadNeighbours
+        this[K.fastFirstFrame] = s.fastFirstFrame
     }
 
     private object K {
@@ -147,6 +151,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         val lockEditor = booleanPreferencesKey("lock_editor")
         val logoShape = stringPreferencesKey("logo_shape")
         val invertZapKeys = booleanPreferencesKey("invert_zap_keys")
+        val preloadNeighbours = booleanPreferencesKey("preload_neighbours")
+        val fastFirstFrame = booleanPreferencesKey("fast_first_frame")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
         val pinFailed = intPreferencesKey("pin_failed")

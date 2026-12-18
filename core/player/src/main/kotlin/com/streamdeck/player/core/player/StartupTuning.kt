@@ -50,12 +50,16 @@ internal class AdaptiveStartLoadControl(
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean = inner.shouldContinueLoading(parameters)
 
+    /**
+     * The preload manager stops each neighbour at its own small target. DefaultLoadControl would refuse while the
+     * player is loading, which a live stream waiting at its live edge always is, so nothing would ever preload.
+     */
     override fun shouldContinuePreloading(
         playerId: PlayerId,
         timeline: Timeline,
         mediaPeriodId: MediaSource.MediaPeriodId,
         bufferedDurationUs: Long,
-    ): Boolean = inner.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
+    ): Boolean = true
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
         if (inner.shouldStartPlayback(parameters)) return true

@@ -391,17 +391,24 @@ class PlayerViewModel @Inject constructor(
             val targets = listOfNotNull(channels.next(c, unlocked), channels.previous(c, unlocked))
                 .filter { it.id != c.id }
                 .mapNotNull { warmTarget(it) }
-            warmer.warm(targets)
+            if (_channel.value?.id != c.id) return@launch
+            // Prepared in the player when preloading is on; otherwise only the relay is warmed.
+            if (!controller.preloadNeighbours(targets)) warmer.warm(targets)
         }
     }
 
+    /** The URL a start of [c] would open (its remembered line) with its headers, name and logo. */
     private suspend fun warmTarget(c: ChannelEntity): com.streamdeck.player.core.player.WarmTarget? =
         runCatching { resolver.resolve(c) }.getOrNull()?.let { s ->
+            val all = (listOf(s.url) + s.backupUrls).distinct()
+            val pref = runCatching { settingsRepo.preferredLine(c.playlistId, c.uniqueKey) }.getOrNull()
             com.streamdeck.player.core.player.WarmTarget(
-                url = s.url,
+                url = all[SourceLines.pick(pref, all)],
                 userAgent = s.userAgent,
                 headers = buildMap { putAll(s.headers); s.referrer?.let { put("Referer", it) } },
                 allowCleartext = s.allowCleartext,
+                title = c.name,
+                artworkUrl = c.logoUrl,
             )
         }
 
