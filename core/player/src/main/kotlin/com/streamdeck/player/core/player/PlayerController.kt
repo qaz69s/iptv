@@ -16,7 +16,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -40,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -114,6 +114,7 @@ class PlayerController @Inject constructor(
      */
     private val playerHttp: OkHttpClient by lazy {
         okHttp.newBuilder()
+            .dns(Ipv4FirstDns)
             .connectTimeout(PLAYER_CONNECT_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
             // A segment request the server leaves hanging (cold origin; it answers 504 only after 30 s) is dropped
             // and retried after a few seconds of silence. Between-bytes timeout, so slow but flowing downloads are fine.
@@ -132,6 +133,19 @@ class PlayerController @Inject constructor(
 
     /** True while the current source plays as HLS after the container sniff failed; remembered once it starts. */
     private var learnHls = false
+
+    /** Last measured bandwidth per network kind, and the hosts streams were recently loaded from. */
+    private val netPrefs by lazy { context.getSharedPreferences("net_estimate", Context.MODE_PRIVATE) }
+    private var meter: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter? = null
+    private var lastBandwidthSaveMs = 0L
+
+    /** Bitrate of the stream being started (bits/s), read on the playback thread by the load control; -1 = unknown. */
+    @Volatile private var streamBitrate = -1
+    private val preconnectedAt = HashMap<String, Long>()
+
+    /** Indices of the current request's other lines that answered a quick probe (failover goes faster when known). */
+    private val aliveBackups = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    private var probeJob: Job? = null
 
     /** Audio / subtitle choice per channel (keyed by the channel's stream URL), restored when it plays again. */
     private val trackPrefs by lazy { context.getSharedPreferences("track_choices", Context.MODE_PRIVATE) }
@@ -188,17 +202,17 @@ class PlayerController @Inject constructor(
         // Low-RAM devices (1 GB boxes) never use the large “stable” buffer (spec §5 降级策略).
         val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         val b = (if (lowRam && cfg.buffer == BufferProfile.STABLE) BufferProfile.BALANCED else cfg.buffer).durations()
-        val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(b.minMs, b.maxMs, b.startMs, b.rebufferMs)
-            .build()
+        val load = AdaptiveStartLoadControl(b, FAST_START_MS) { fastStartAllowed() }
         val upstream = DataSource.Factory { httpFactory.createDataSource() }
         val dataSource = DefaultDataSource.Factory(context, upstream)
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         // Adaptive (multi-bitrate) HLS: start on a mid rung (~540p) instead of guessing 1080p, so the first 4 s segment is
         // ~1.3 MB rather than ~3 MB; the meter then learns the real speed and steps up after a few seconds of play.
+        val saved = netPrefs.getLong(bandwidthKey(), 0L)
         val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(INITIAL_BITRATE_ESTIMATE)
+            .setInitialBitrateEstimate(if (saved in SAVED_BITRATE_RANGE) saved else INITIAL_BITRATE_ESTIMATE)
             .build()
+        this.meter = meter
         val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
             context,
             androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
@@ -214,7 +228,105 @@ class PlayerController @Inject constructor(
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-            .apply { addListener(listener) }
+            .apply {
+                addListener(listener)
+                addAnalyticsListener(analytics)
+            }
+    }
+
+    /** Separate estimates for Wi-Fi / Ethernet and mobile data: one network's speed says little about the other. */
+    private fun bandwidthKey(): String = if (network.isMetered()) "bw_metered" else "bw_unmetered"
+
+    /** True when the measured bandwidth is a comfortable multiple of the starting stream's bitrate. */
+    private fun fastStartAllowed(): Boolean {
+        val br = streamBitrate
+        val est = meter?.bitrateEstimate ?: return false
+        return br > 0 && est >= br.toLong() * FAST_START_RATIO
+    }
+
+    private val analytics = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onDownstreamFormatChanged(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+            val f = mediaLoadData.trackFormat ?: return
+            if (mediaLoadData.trackType != C.TRACK_TYPE_VIDEO && mediaLoadData.trackType != C.TRACK_TYPE_DEFAULT) return
+            val br = if (f.bitrate > 0) f.bitrate else f.averageBitrate
+            if (br > 0) streamBitrate = br
+        }
+
+        override fun onBandwidthEstimate(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            totalLoadTimeMs: Int,
+            totalBytesLoaded: Long,
+            bitrateEstimate: Long,
+        ) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (bitrateEstimate !in SAVED_BITRATE_RANGE || now - lastBandwidthSaveMs < BANDWIDTH_SAVE_EVERY_MS) return
+            lastBandwidthSaveMs = now
+            netPrefs.edit().putLong(bandwidthKey(), bitrateEstimate).apply()
+        }
+
+        override fun onLoadStarted(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+            if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
+            val origin = origin(loadEventInfo.uri.toString()) ?: return
+            val hosts = netPrefs.getString(KEY_HOSTS, "").orEmpty().split('\n').filter { it.isNotBlank() }
+            if (hosts.firstOrNull() == origin) return
+            val updated = (listOf(origin) + hosts.filter { it != origin }).take(MAX_REMEMBERED_HOSTS)
+            netPrefs.edit().putString(KEY_HOSTS, updated.joinToString("\n")).apply()
+        }
+    }
+
+    /**
+     * Opens connections (DNS + TCP + TLS) to the hosts segments were recently loaded from, in parallel with the
+     * playlist request, so the first segment does not pay for the handshake. At most once a minute per host.
+     */
+    private fun preconnect(req: StreamRequest) {
+        val primary = origin(req.url)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val hosts = netPrefs.getString(KEY_HOSTS, "").orEmpty().split('\n').filter { it.isNotBlank() && it != primary }
+        val client = if (req.allowCleartext) cleartextClient else playerHttp
+        for (h in hosts) {
+            if (h.startsWith("http://") && !req.allowCleartext) continue
+            val last = preconnectedAt[h]
+            if (last != null && now - last < PRECONNECT_EVERY_MS) continue
+            preconnectedAt[h] = now
+            val call = client.newCall(okhttp3.Request.Builder().url("$h/").head().header("User-Agent", req.userAgent ?: HttpDefaults.USER_AGENT).build())
+            call.timeout().timeout(PRECONNECT_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = Unit
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) = response.close()
+            })
+        }
+    }
+
+    /**
+     * Asks each other line of a multi-line live channel for its playlist while the first one starts; lines that answer
+     * let a stuck start fail over after [FAST_FAILOVER_MS] instead of [SOURCE_STALL_MS].
+     */
+    private fun probeBackups(req: StreamRequest, sources: List<String>, playing: Int) {
+        probeJob?.cancel()
+        aliveBackups.clear()
+        if (!req.isLive || sources.size < 2) return
+        val headers = buildMap { putAll(req.headers); req.referrer?.let { put("Referer", it) } }
+        val client = (if (req.allowCleartext) cleartextClient else playerHttp).newBuilder()
+            .callTimeout(PROBE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        probeJob = scope.launch(Dispatchers.IO) {
+            sources.withIndex().filter { it.index != playing }.take(MAX_PROBED_LINES).forEach { (i, url) ->
+                launch {
+                    val ok = runCatching {
+                        val r = okhttp3.Request.Builder().url(url).header("User-Agent", req.userAgent ?: HttpDefaults.USER_AGENT)
+                            .apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+                        client.newCall(r).execute().use { resp -> resp.isSuccessful && (resp.body?.source()?.request(1) == true) }
+                    }.getOrDefault(false)
+                    if (ok) aliveBackups += i
+                }
+            }
+        }
     }
 
     private val listener = object : Player.Listener {
@@ -237,7 +349,9 @@ class PlayerController @Inject constructor(
             }
             publish()
         }
+        override fun onRenderedFirstFrame() = StartupClock.setAwaitingFrame(false)
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) StartupClock.setAwaitingFrame(false)
             if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
                 firstFrameMeasured = true
                 StartupClock.record(android.os.SystemClock.elapsedRealtime() - startClockMs)
@@ -319,6 +433,9 @@ class PlayerController @Inject constructor(
         requestedAtMs = 0L
         firstFrameMeasured = false
         StartupClock.reset()
+        StartupClock.setAwaitingFrame(true)
+        streamBitrate = -1
+        preconnect(req)
         retryJob?.cancel()
         stallJob?.cancel()
         reconnect.reset()
@@ -347,7 +464,9 @@ class PlayerController @Inject constructor(
         httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else playerHttp)
             .setUserAgent(req.userAgent ?: HttpDefaults.USER_AGENT)
             .setDefaultRequestProperties(headers)
-        openSource(req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0)), req.startPositionMs)
+        val first = req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
+        openSource(first, req.startPositionMs)
+        probeBackups(req, sources, first)
     }
 
     /** Sources the playlist settings allow; plain-HTTP mirrors are skipped unless cleartext is allowed. */
@@ -392,7 +511,7 @@ class PlayerController @Inject constructor(
                     if (buffered != lastBuffered) {
                         lastBuffered = buffered
                         lastProgressAt = t
-                    } else if (t - lastProgressAt >= SOURCE_STALL_MS) {
+                    } else if (t - lastProgressAt >= if (synchronized(aliveBackups) { aliveBackups.any { it != sourceIndex } }) FAST_FAILOVER_MS else SOURCE_STALL_MS) {
                         failoverToNextSource()
                         return@launch
                     }
@@ -512,6 +631,8 @@ class PlayerController @Inject constructor(
     fun stop() {
         retryJob?.cancel()
         stallJob?.cancel()
+        probeJob?.cancel()
+        StartupClock.setAwaitingFrame(false)
         request = null
         _source.value = null
         _player.value?.stop()
@@ -672,6 +793,21 @@ class PlayerController @Inject constructor(
         private const val SOURCE_STALL_MS = 6_000L
         private const val STALL_POLL_MS = 1_000L
 
+        /** Start after this much media when the connection is [FAST_START_RATIO]× the stream's bitrate or faster. */
+        private const val FAST_START_MS = 1_000
+        private const val FAST_START_RATIO = 3L
+        private val SAVED_BITRATE_RANGE = 500_000L..200_000_000L
+        private const val BANDWIDTH_SAVE_EVERY_MS = 15_000L
+        private const val KEY_HOSTS = "segment_hosts"
+        private const val MAX_REMEMBERED_HOSTS = 4
+        private const val PRECONNECT_EVERY_MS = 60_000L
+        private const val PRECONNECT_TIMEOUT_S = 5L
+        private const val PROBE_TIMEOUT_MS = 3_000L
+        private const val MAX_PROBED_LINES = 2
+
+        /** Failover after this long without progress when another line is known to answer. */
+        private const val FAST_FAILOVER_MS = 3_000L
+
         /** First-guess bandwidth for adaptive streams before anything was measured (bits/s). */
         private const val INITIAL_BITRATE_ESTIMATE = 4_000_000L
         private const val QUALITY_UP_AFTER_MS = 5_000
@@ -743,6 +879,12 @@ internal fun PlaybackError.isRecoverable(): Boolean = when (this) {
  * Key for a stream in [PlayerController]'s HLS memory: a hash of the URL without its query and fragment (tokens change,
  * the stream does not). Hashed so stream URLs, which can carry account credentials, are never written to disk.
  */
+/** `scheme://host[:port]` of a URL; null when it is not http(s). */
+internal fun origin(url: String): String? = url.toHttpUrlOrNull()?.let { u ->
+    if (u.scheme != "http" && u.scheme != "https") null
+    else if (u.port == okhttp3.HttpUrl.defaultPort(u.scheme)) "${u.scheme}://${u.host}" else "${u.scheme}://${u.host}:${u.port}"
+}
+
 internal fun streamKey(url: String): String {
     val bytes = url.substringBefore('#').substringBefore('?').toByteArray(Charsets.UTF_8)
     return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

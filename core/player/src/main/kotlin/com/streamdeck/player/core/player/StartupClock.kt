@@ -23,6 +23,15 @@ object StartupClock {
     private val _stats = MutableStateFlow<StartupStats?>(null)
     val stats: StateFlow<StartupStats?> = _stats.asStateFlow()
 
+    private val _awaitingFrame = MutableStateFlow(false)
+
+    /** True from a new channel's start until its first frame: the old channel's last frame is dimmed meanwhile. */
+    val awaitingFrame: StateFlow<Boolean> = _awaitingFrame.asStateFlow()
+
+    internal fun setAwaitingFrame(waiting: Boolean) {
+        _awaitingFrame.value = waiting
+    }
+
     /** A new channel is starting: hide the last figure until this one is measured. */
     internal fun reset() {
         _stats.value = _stats.value?.copy(lastMs = null, stalls = 0)
