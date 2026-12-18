@@ -171,10 +171,11 @@ private fun Hero(
         // Every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
         // moves the buttons or the rows below: only the words change.
         Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
-            Text(
-                item.nowTitle ?: c.name, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
+            // The big line is the programme on now; without a guide it would only repeat the header's channel name.
+            item.nowTitle?.let { Text(
+                it, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            ) }
         }
         Text(c.groupName, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
         Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
