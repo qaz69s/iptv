@@ -162,27 +162,33 @@ private fun Hero(
     val c = item.channel
     val p = SdTheme.palette
     val now by rememberNow()
-    Column(Modifier.padding(start = 56.dp, top = 40.dp, end = 32.dp).widthIn(max = 560.dp)) {
+    Column(Modifier.padding(start = 56.dp, top = 32.dp, end = 32.dp).widthIn(max = 640.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
-            Text(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            // With no guide the big title already is the channel name, so the header line doesn't repeat it.
+            val header = listOfNotNull(c.number?.toString(), c.name.takeIf { item.nowTitle != null }).joinToString("  ")
+            Text(header, color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
             LiveBadge(small = true)
         }
-        Text(
-            item.nowTitle ?: c.name, color = p.textPrimary, fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp),
-        )
-        Text(c.groupName, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-        if (item.nowStart != null && item.nowEnd != null) {
-            SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.width(350.dp).padding(top = 16.dp))
-            Row(Modifier.width(350.dp).padding(top = 8.dp)) {
-                Text("${formatClock(item.nowStart ?: 0)} – ${formatClock(item.nowEnd ?: 0)}", color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                ProgramTime.minutesLeft(item.nowEnd, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium) }
-            }
-        } else {
-            Box(Modifier.height(16.dp))
+        // Every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
+        // moves the buttons or the rows below: only the words change.
+        Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
+            Text(
+                item.nowTitle ?: c.name, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
-        Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(c.groupName, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
+        Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
+            if (item.nowStart != null && item.nowEnd != null) {
+                SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.width(350.dp).padding(top = 14.dp))
+                Row(Modifier.width(350.dp).padding(top = 8.dp)) {
+                    Text("${formatClock(item.nowStart ?: 0)} – ${formatClock(item.nowEnd ?: 0)}", color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    ProgramTime.minutesLeft(item.nowEnd, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             HeroButton(Icons.Default.PlayArrow, stringResource(R.string.watch_now), Modifier.focusRequester(watchFocus)) { onPlay(item) }
             HeroButton(
                 if (item.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
@@ -205,4 +211,6 @@ private fun HeroButton(icon: ImageVector, label: String, modifier: Modifier = Mo
 
 /** Focus has to rest this long on a card before the hero switches to it. */
 private const val HERO_SETTLE_MS = 280L
+private val HERO_TITLE_HEIGHT = 88.dp
+private val HERO_PROGRESS_HEIGHT = 56.dp
 private const val RESTORE_FOCUS_DELAY_MS = 60L
