@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,13 +110,16 @@ fun BoxScope.TvPlayerOverlay(
     /** Changes on every page jump requested by a held ▲▼ in the drawer; the sign is the direction. */
     pageJump: Int = 0,
 ) {
+    // While fading out, keep the look it had when it was last visible: the passive (info-only) bar turns non-passive
+    // at the moment it hides, and without this the buttons would flash up during the fade.
+    val shownPassive = remember { mutableStateOf(passive) }.apply { if (visible) value = passive }.value
     AnimatedVisibility(visible, enter = fadeIn(SdMotion.enter(SdMotion.MEDIUM_MS)), exit = fadeOut(SdMotion.exit(SdMotion.SHORT_MS + 40)), modifier = Modifier.fillMaxSize()) {
         OnVideo {
             val p = SdTheme.palette
             val primaryFocus = remember { FocusRequester() }
             val channelFocus = remember { FocusRequester() }
-            LaunchedEffect(showChannels, passive) {
-                if (passive) return@LaunchedEffect
+            LaunchedEffect(showChannels, shownPassive, visible) {
+                if (shownPassive || !visible) return@LaunchedEffect
                 // Let the drawer compose and scroll to the playing channel before moving focus into it.
                 if (showChannels) delay(DRAWER_FOCUS_DELAY_MS)
                 runCatching { (if (showChannels) channelFocus else primaryFocus).requestFocus() }
@@ -139,7 +143,7 @@ fun BoxScope.TvPlayerOverlay(
                 val barStart by animateDpAsState(if (drawerOpen) TvSafeHorizontal + DRAWER_WIDTH + 24.dp else TvSafeHorizontal, SdMotion.spatialSnappy(), label = "barStart")
                 InfoBar(
                     channel, titleOverride, program, player, isFavorite, catchup, sleepLeftMs, canStartOver, primaryFocus,
-                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, showActions = !drawerOpen && !passive,
+                    onTogglePause, onStartOver, onGoLive, onOpenPanel, onToggleFavorite, showActions = !drawerOpen && !shownPassive,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = barStart, end = TvSafeHorizontal, top = TvSafeVertical, bottom = TvSafeVertical),
                 )
             }
