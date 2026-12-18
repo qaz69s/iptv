@@ -15,8 +15,8 @@ android {
         applicationId = "com.streamdeck.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 56
-        versionName = "0.18.1"
+        versionCode = 57
+        versionName = "0.18.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -31,14 +31,27 @@ android {
                 keyPassword = props.getProperty("keyPassword")
             }
         }
+        // Fixed key committed to the repo: every CI build (and local build) gets the same signature, so a new APK
+        // always installs over the previous one. It is public, so it proves nothing about who built the APK.
+        create("shared") {
+            storeFile = file("signing/streamdeck-shared.p12")
+            storePassword = "streamdeck"
+            keyAlias = "streamdeck"
+            keyPassword = "streamdeck"
+            storeType = "PKCS12"
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without a release keystore, sign with the debug key so the optimised (R8) build can be installed for testing.
-            signingConfig = signingConfigs.getByName(if (rootProject.file("keystore.properties").exists()) "release" else "debug")
+            // Without a release keystore, sign with the shared key (not the per-machine debug key, which changes on
+            // every CI runner and breaks upgrades).
+            signingConfig = signingConfigs.getByName(if (rootProject.file("keystore.properties").exists()) "release" else "shared")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
     compileOptions {
