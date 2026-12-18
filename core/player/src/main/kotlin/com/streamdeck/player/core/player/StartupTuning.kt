@@ -42,7 +42,7 @@ internal class AdaptiveStartLoadControl(
 
     override fun onReleased(playerId: PlayerId) = inner.onReleased(playerId)
 
-    override fun getAllocator(): Allocator = inner.allocator
+    override fun getAllocator(playerId: PlayerId): Allocator = inner.getAllocator(playerId)
 
     override fun getBackBufferDurationUs(playerId: PlayerId): Long = inner.getBackBufferDurationUs(playerId)
 
@@ -50,8 +50,12 @@ internal class AdaptiveStartLoadControl(
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean = inner.shouldContinueLoading(parameters)
 
-    override fun shouldContinuePreloading(timeline: Timeline, mediaPeriodId: MediaSource.MediaPeriodId, bufferedDurationUs: Long): Boolean =
-        inner.shouldContinuePreloading(timeline, mediaPeriodId, bufferedDurationUs)
+    override fun shouldContinuePreloading(
+        playerId: PlayerId,
+        timeline: Timeline,
+        mediaPeriodId: MediaSource.MediaPeriodId,
+        bufferedDurationUs: Long,
+    ): Boolean = inner.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
         if (inner.shouldStartPlayback(parameters)) return true
