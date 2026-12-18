@@ -28,12 +28,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -290,58 +288,58 @@ fun AppNav(root: RootViewModel = hiltViewModel()) {
             LaunchedEffect(handoff) { if (handoff != null) { kotlinx.coroutines.delay(1_500); root.mini.endHandoff() } }
             // Lists leave room at the bottom for the floating window so their last rows can scroll clear of it.
             CompositionLocalProvider(com.streamdeck.player.feature.playerui.LocalVideoStage provides stage) {
-            CompositionLocalProvider(
-                LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
-                com.streamdeck.player.core.designsystem.LocalBottomBarInset provides phoneListBottom(),
-            ) {
-                Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize(), mini = root.mini)
-            }
-            // The video layer. A SurfaceView shows through a hole: what draws after it is on top, what draws before
-            // it is hidden under its area. With a player page showing it goes under the pages (all player controls
-            // draw on top; the page leaves its background open over the video); otherwise above the pages and the
-            // tab bar, under the mini window's controls.
-            com.streamdeck.player.feature.playerui.VideoStage(
-                stage, sharedPlayer,
-                Modifier.fillMaxSize().zIndex(if (onPlayer) Z_STAGE_UNDER_PAGES else Z_STAGE_OVER_PAGES),
-            )
-            // Slides / fades with the screen change instead of popping in and out (which made the page jump).
-            AnimatedVisibility(
-                // Never over the picture in the system PiP window.
-                visible = showTabs && !inPip,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(Z_TABS),
-                enter = fadeIn(SdMotion.enter()) + slideInVertically(SdMotion.enter()) { it / 3 },
-                exit = fadeOut(SdMotion.exit()) + slideOutVertically(SdMotion.exit()) { it / 3 },
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    // Banner only on browsing tabs — never on the player (spec §4.10).
-                    root.ads.Banner(Modifier)
-                    FloatingTabs(nav, current)
+                CompositionLocalProvider(
+                    LocalMiniPlayerInset provides if (info != null) MINI_PLAYER_LIST_INSET else 0.dp,
+                    com.streamdeck.player.core.designsystem.LocalBottomBarInset provides phoneListBottom(),
+                ) {
+                    Graph(nav, ready.onboarded, home, tv = false, play = play, gate = gate, lockEditor = settingsState.lockEditor, modifier = Modifier.fillMaxSize(), mini = root.mini)
                 }
-            }
-            (info ?: handoff)?.let { i ->
-                DisposableEffect(Unit) { onDispose { root.pip.sourceRect.value = null } }
-                // Floating mini player (YouTube style) above the tab bar; draggable to any corner.
-                MiniPlayerBar(
-                    info = i,
-                    player = sharedPlayer,
-                    onExpand = {
-                        root.mini.expanding = true
-                        nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true }
-                    },
-                    onClose = { root.mini.clear(); root.controller.stop() },
-                    modifier = Modifier.zIndex(Z_MINI).windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
-                    expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
-                    insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
-                    onHandedOver = root.mini::endHandoff,
-                    inPip = inPip,
-                    onWindowBounds = { root.pip.sourceRect.value = it },
-                    // Full screen on the system PiP window: the mini window springs back into the portrait player.
-                    pipExpand = root.pip.expandFromPip,
-                    onSettings = { nav.switchTab(Routes.SETTINGS) },
-                    onPrevious = { root.miniZap(forward = false) },
-                    onNext = { root.miniZap(forward = true) },
+                // The video layer. A SurfaceView shows through a hole: what draws after it is on top, what draws before
+                // it is hidden under its area. With a player page showing it goes under the pages (all player controls
+                // draw on top; the page leaves its background open over the video); otherwise above the pages and the
+                // tab bar, under the mini window's controls.
+                com.streamdeck.player.feature.playerui.VideoStage(
+                    stage, sharedPlayer,
+                    Modifier.fillMaxSize().zIndex(if (onPlayer) Z_STAGE_UNDER_PAGES else Z_STAGE_OVER_PAGES),
                 )
-            }
+                // Slides / fades with the screen change instead of popping in and out (which made the page jump).
+                AnimatedVisibility(
+                    // Never over the picture in the system PiP window.
+                    visible = showTabs && !inPip,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(Z_TABS),
+                    enter = fadeIn(SdMotion.enter()) + slideInVertically(SdMotion.enter()) { it / 3 },
+                    exit = fadeOut(SdMotion.exit()) + slideOutVertically(SdMotion.exit()) { it / 3 },
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        // Banner only on browsing tabs — never on the player (spec §4.10).
+                        root.ads.Banner(Modifier)
+                        FloatingTabs(nav, current)
+                    }
+                }
+                (info ?: handoff)?.let { i ->
+                    DisposableEffect(Unit) { onDispose { root.pip.sourceRect.value = null } }
+                    // Floating mini player (YouTube style) above the tab bar; draggable to any corner.
+                    MiniPlayerBar(
+                        info = i,
+                        player = sharedPlayer,
+                        onExpand = {
+                            root.mini.expanding = true
+                            nav.navigate(Routes.player(i.channelId)) { launchSingleTop = true }
+                        },
+                        onClose = { root.mini.clear(); root.controller.stop() },
+                        modifier = Modifier.zIndex(Z_MINI).windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility),
+                        expandTop = WindowInsets.statusBarsIgnoringVisibility.getTop(LocalDensity.current).toFloat(),
+                        insets = PaddingValues(bottom = if (showTabs) MINI_TABS_CLEARANCE else 0.dp),
+                        onHandedOver = root.mini::endHandoff,
+                        inPip = inPip,
+                        onWindowBounds = { root.pip.sourceRect.value = it },
+                        // Full screen on the system PiP window: the mini window springs back into the portrait player.
+                        pipExpand = root.pip.expandFromPip,
+                        onSettings = { nav.switchTab(Routes.SETTINGS) },
+                        onPrevious = { root.miniZap(forward = false) },
+                        onNext = { root.miniZap(forward = true) },
+                    )
+                }
             }
         }
     }
@@ -383,8 +381,11 @@ private fun Graph(
             if (!tv && targetState.destination.route in PLAYER_ROUTES) ExitTransition.None else fadeOut(tween(NAV_OUT_MS, easing = SdMotion.EmphasizedAccelerate))
         },
         popEnterTransition = {
-            if (initialState.destination.route in PLAYER_ROUTES) EnterTransition.None
-            else fadeIn(tween(NAV_IN_MS, delayMillis = NAV_OUT_MS, easing = SdMotion.EmphasizedDecelerate))
+            if (initialState.destination.route in PLAYER_ROUTES) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(NAV_IN_MS, delayMillis = NAV_OUT_MS, easing = SdMotion.EmphasizedDecelerate))
+            }
         },
         popExitTransition = {
             fadeOut(tween(NAV_OUT_MS, easing = SdMotion.EmphasizedAccelerate)) +

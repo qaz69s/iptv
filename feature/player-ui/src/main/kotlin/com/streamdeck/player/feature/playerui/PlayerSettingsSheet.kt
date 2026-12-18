@@ -119,7 +119,14 @@ import kotlinx.coroutines.delay
 
 /** Pages of the phone settings sheet; sub-pages slide in over the main list. */
 enum class SheetPage(val parent: SheetPage?) {
-    MAIN(null), QUALITY(MAIN), AUDIO(MAIN), SUBTITLES(MAIN), MORE(MAIN), SUB_STYLE(SUBTITLES), ASPECT(MORE), SLEEP(MORE),
+    MAIN(null),
+    QUALITY(MAIN),
+    AUDIO(MAIN),
+    SUBTITLES(MAIN),
+    MORE(MAIN),
+    SUB_STYLE(SUBTITLES),
+    ASPECT(MORE),
+    SLEEP(MORE),
 }
 
 private val SHEET_SUB_SCALES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -240,14 +247,21 @@ fun PlayerSettingsSheet(
                         .onSizeChanged { sheetHeight = it.height }
                         .graphicsLayer { translationY = pull.value }
                         .nestedScroll(pullToClose)
-                        .then(if (landscape) Modifier else Modifier.draggable(
-                            rememberDraggableState { d -> dragScope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } },
-                            Orientation.Vertical,
-                            onDragStopped = { v ->
-                                if (v > CLOSE_FLING_VELOCITY || pull.value > sheetHeight / 3f) close()
-                                else pull.animateTo(0f, SdMotion.spatial(), v)
-                            },
-                        ))
+                        .then(if (landscape) {
+                            Modifier
+                        } else {
+                            Modifier.draggable(
+                                rememberDraggableState { d -> dragScope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } },
+                                Orientation.Vertical,
+                                onDragStopped = { v ->
+                                    if (v > CLOSE_FLING_VELOCITY || pull.value > sheetHeight / 3f) {
+                                        close()
+                                    } else {
+                                        pull.animateTo(0f, SdMotion.spatial(), v)
+                                    }
+                                },
+                            )
+                        })
                         .clip(shape).background(p.card, shape)
                         .border(1.dp, p.stroke, shape)
                         // Swallow taps so they do not reach the scrim.
@@ -277,38 +291,38 @@ fun PlayerSettingsSheet(
                             }
                         }
                         CompositionLocalProvider(LocalFirstFocus provides first) {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                            when (current) {
-                                SheetPage.MAIN -> {
-                                    PageHeader(stringResource(R.string.player_settings), null)
-                                    Group { MainPage(menus, videoLabel, aspect, sleepLeftMs, go) }
-                                }
-                                SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
-                                SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
-                                SheetPage.SUBTITLES -> {
-                                    TrackPage(menus[TrackKind.TEXT], player, stringResource(R.string.subtitles), null, back)
-                                    Group {
-                                        SheetRow(Icons.Default.FileOpen, stringResource(R.string.load_subtitle), null, chevron = false) {
-                                            picker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                                when (current) {
+                                    SheetPage.MAIN -> {
+                                        PageHeader(stringResource(R.string.player_settings), null)
+                                        Group { MainPage(menus, videoLabel, aspect, sleepLeftMs, go) }
+                                    }
+                                    SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
+                                    SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
+                                    SheetPage.SUBTITLES -> {
+                                        TrackPage(menus[TrackKind.TEXT], player, stringResource(R.string.subtitles), null, back)
+                                        Group {
+                                            SheetRow(Icons.Default.FileOpen, stringResource(R.string.load_subtitle), null, chevron = false) {
+                                                picker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "*/*"))
+                                            }
+                                            SheetRow(Icons.Default.FormatSize, stringResource(R.string.subtitle_style), null, chevron = true) { go(SheetPage.SUB_STYLE) }
                                         }
-                                        SheetRow(Icons.Default.FormatSize, stringResource(R.string.subtitle_style), null, chevron = true) { go(SheetPage.SUB_STYLE) }
                                     }
-                                }
-                                SheetPage.MORE -> {
-                                    PageHeader(stringResource(R.string.sheet_more), back)
-                                    Group {
-                                        SheetRow(Icons.Default.AspectRatio, stringResource(R.string.aspect), stringResource(aspect.labelRes()), chevron = true) { go(SheetPage.ASPECT) }
-                                        SheetRow(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), sleepValue(sleepLeftMs), chevron = true) { go(SheetPage.SLEEP) }
+                                    SheetPage.MORE -> {
+                                        PageHeader(stringResource(R.string.sheet_more), back)
+                                        Group {
+                                            SheetRow(Icons.Default.AspectRatio, stringResource(R.string.aspect), stringResource(aspect.labelRes()), chevron = true) { go(SheetPage.ASPECT) }
+                                            SheetRow(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), sleepValue(sleepLeftMs), chevron = true) { go(SheetPage.SLEEP) }
+                                        }
                                     }
+                                    SheetPage.ASPECT -> {
+                                        PageHeader(stringResource(R.string.aspect), back)
+                                        Group { AspectMode.entries.forEach { mode -> Choice(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } } }
+                                    }
+                                    SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
+                                    SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
                                 }
-                                SheetPage.ASPECT -> {
-                                    PageHeader(stringResource(R.string.aspect), back)
-                                    Group { AspectMode.entries.forEach { mode -> Choice(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } } }
-                                }
-                                SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
-                                SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
                             }
-                        }
                         }
                     }
                 }

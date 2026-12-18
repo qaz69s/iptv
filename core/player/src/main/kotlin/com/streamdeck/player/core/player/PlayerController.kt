@@ -82,6 +82,7 @@ class PlayerController @Inject constructor(
     val source: StateFlow<SourceInfo?> = _source.asStateFlow()
 
     private val _readySource = kotlinx.coroutines.flow.MutableSharedFlow<ReadySource>(extraBufferCapacity = 4)
+
     /** Emitted each time a source of a multi-line request starts playing (used to remember the working line). */
     val readySource: kotlinx.coroutines.flow.SharedFlow<ReadySource> = _readySource
 
@@ -108,6 +109,7 @@ class PlayerController @Inject constructor(
     private var allowMetered = true
     private var reconnect = ReconnectSession(ReconnectPolicy())
     private var retryJob: Job? = null
+
     /**
      * The player's own client: same pool and interceptors, but a short connect timeout so a dead mirror is given up in
      * seconds rather than the 15 s the playlist / EPG downloads allow.
@@ -820,6 +822,7 @@ class PlayerController @Inject constructor(
 
         /** Read (between bytes) timeout of the player's HTTP client, in seconds; OkHttp's shared client uses 30. */
         private const val PLAYER_READ_TIMEOUT_S = 6L
+
         /** A live stream paused longer than this is reopened at the live edge on resume. */
         private const val LIVE_RESUME_RELOAD_MS = 3_000L
 
@@ -881,8 +884,13 @@ internal fun PlaybackError.isRecoverable(): Boolean = when (this) {
  */
 /** `scheme://host[:port]` of a URL; null when it is not http(s). */
 internal fun origin(url: String): String? = url.toHttpUrlOrNull()?.let { u ->
-    if (u.scheme != "http" && u.scheme != "https") null
-    else if (u.port == okhttp3.HttpUrl.defaultPort(u.scheme)) "${u.scheme}://${u.host}" else "${u.scheme}://${u.host}:${u.port}"
+    if (u.scheme != "http" && u.scheme != "https") {
+        null
+    } else if (u.port == okhttp3.HttpUrl.defaultPort(u.scheme)) {
+        "${u.scheme}://${u.host}"
+    } else {
+        "${u.scheme}://${u.host}:${u.port}"
+    }
 }
 
 internal fun streamKey(url: String): String {

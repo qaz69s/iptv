@@ -136,6 +136,7 @@ class PlayerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _epgRefresh = MutableStateFlow<EpgRefresh>(EpgRefresh.Idle)
+
     /** Progress / result of a guide refresh started from the empty schedule. */
     val epgRefresh: StateFlow<EpgRefresh> = _epgRefresh.asStateFlow()
 

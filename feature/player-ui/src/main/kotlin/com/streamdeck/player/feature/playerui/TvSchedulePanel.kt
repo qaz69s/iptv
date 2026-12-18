@@ -82,7 +82,7 @@ fun BoxScope.TvSchedulePanel(
                 Text(stringResource(R.string.no_schedule), color = p.textTertiary, modifier = Modifier.padding(16.dp))
             }
             LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 8.dp)) {
-                itemsIndexed(schedule, key = { _, it -> it.id }) { i, prog ->
+                itemsIndexed(schedule, key = { _, p -> p.id }) { i, prog ->
                     val live = prog.isLive(now)
                     val playable = live || canCatchup(prog, now)
                     val current = if (playingCatchupStart != null) prog.start == playingCatchupStart else live

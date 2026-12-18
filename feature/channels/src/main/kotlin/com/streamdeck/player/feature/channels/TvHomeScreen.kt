@@ -182,20 +182,24 @@ private fun Hero(
         }
         // With a guide every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
         // moves the buttons or the rows below: only the words change.
-        if (hasGuide) Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
-            // The big line is the programme on now; without a guide it would only repeat the header's channel name.
-            item.nowTitle?.let { Text(
-                it, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            ) }
+        if (hasGuide) {
+            Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
+                // The big line is the programme on now; without a guide it would only repeat the header's channel name.
+                item.nowTitle?.let { Text(
+                    it, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                ) }
+            }
         }
         Text(c.groupName, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
-        if (hasGuide) Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
-            if (item.nowStart != null && item.nowEnd != null) {
-                SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.width(350.dp).padding(top = 14.dp))
-                Row(Modifier.width(350.dp).padding(top = 8.dp)) {
-                    Text("${formatClock(item.nowStart ?: 0)} – ${formatClock(item.nowEnd ?: 0)}", color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    ProgramTime.minutesLeft(item.nowEnd, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium) }
+        if (hasGuide) {
+            Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
+                if (item.nowStart != null && item.nowEnd != null) {
+                    SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.width(350.dp).padding(top = 14.dp))
+                    Row(Modifier.width(350.dp).padding(top = 8.dp)) {
+                        Text("${formatClock(item.nowStart ?: 0)} – ${formatClock(item.nowEnd ?: 0)}", color = p.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        ProgramTime.minutesLeft(item.nowEnd, now)?.let { Text(stringResource(DR.string.ds_minutes_left, it), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium) }
+                    }
                 }
             }
         }

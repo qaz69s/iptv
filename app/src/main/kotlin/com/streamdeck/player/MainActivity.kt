@@ -164,7 +164,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun canPip(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTv() &&
+    private fun canPip(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !isTv() &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     /**

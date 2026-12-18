@@ -51,11 +51,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -82,11 +78,14 @@ private const val TV_OVERLAY_TIMEOUT_MS = 5_000L
 private const val ZAP_INFO_MS = 3_000L
 private const val SEEK_STEP_MS = 10_000L
 private const val TIMESHIFT_STEP_MS = 60_000L
+
 /** First ◀ on live: far enough behind the live edge (15 s) to actually enter time-shift. */
 private const val LIVE_BACK_STEP_MS = 25_000L
 private const val TV_HOLD_SPEED = 2f
+
 /** Held ▲▼ in the zap list: one page jump per this many key repeats. */
 private const val PAGE_REPEAT_EVERY = 3
+
 /** Fraction of the page height a drag needs to reach the smallest preview size. */
 private const val MINIMIZE_FULL_DRAG = 0.6f
 private const val MINIMIZE_MAX_SHRINK = 0.55f
@@ -105,12 +104,14 @@ internal class VideoGeometry {
     var width = 0f
     var pageHeight = 0f
 }
+
 /** Remote colour keys (no named constant in Compose's Key). */
 private val KEY_RED = Key(android.view.KeyEvent.KEYCODE_PROG_RED)
 private val KEY_GREEN = Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)
 private val KEY_YELLOW = Key(android.view.KeyEvent.KEYCODE_PROG_YELLOW)
 private val KEY_BLUE = Key(android.view.KeyEvent.KEYCODE_PROG_BLUE)
 private val KEY_LAST_CHANNEL = Key(android.view.KeyEvent.KEYCODE_LAST_CHANNEL)
+
 /** Second BACK within this window leaves the TV player. */
 private const val EXIT_CONFIRM_MS = 2_000L
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
@@ -301,7 +302,9 @@ fun PlayerScreen(
                         if (next != i) vm.browse(tabs[next])
                         true
                     }
-                    tvChannels && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0 &&
+                    tvChannels &&
+                        e.type == KeyEventType.KeyDown &&
+                        e.nativeKeyEvent.repeatCount > 0 &&
                         (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> {
                         // Every third repeat jumps a page, so a held key runs through a long list quickly.
                         if (e.nativeKeyEvent.repeatCount % PAGE_REPEAT_EVERY == 0) {
