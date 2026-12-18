@@ -165,9 +165,7 @@ private fun Hero(
     Column(Modifier.padding(start = 56.dp, top = 32.dp, end = 32.dp).widthIn(max = 640.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ChannelLogo(c.logoUrl, c.name, LogoSize.Header)
-            // With no guide the big title already is the channel name, so the header line doesn't repeat it.
-            val header = listOfNotNull(c.number?.toString(), c.name.takeIf { item.nowTitle != null }).joinToString("  ")
-            Text(header, color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            Text(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
             LiveBadge(small = true)
         }
         // Every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
