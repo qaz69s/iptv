@@ -98,7 +98,7 @@ fun rememberStreamTags(player: Player?): StreamTags {
         audio = audio?.let(::audioLabel),
         bitrate = (measured ?: declared.takeIf { it > 0 })?.let(::formatBitrate),
         startup = startup?.takeIf { it.lastMs != null }?.let {
-            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d)", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count)
+            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d) · 卡%d", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count, it.stalls)
         },
     )
 }

@@ -197,15 +197,17 @@ class PlayerController @Inject constructor(
                 }
                 startedPlaying = true
             } else if (playbackState == Player.STATE_BUFFERING && startedPlaying) {
+                StartupClock.stall()
                 onRebuffer()
             }
             publish()
         }
-        override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
-        override fun onRenderedFirstFrame() {
-            if (firstFrameMeasured || startClockMs == 0L) return
-            firstFrameMeasured = true
-            StartupClock.record(android.os.SystemClock.elapsedRealtime() - startClockMs)
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
+                firstFrameMeasured = true
+                StartupClock.record(android.os.SystemClock.elapsedRealtime() - startClockMs)
+            }
+            publish()
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = onPlayPauseChanged(playWhenReady)
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = restoreTracks()
