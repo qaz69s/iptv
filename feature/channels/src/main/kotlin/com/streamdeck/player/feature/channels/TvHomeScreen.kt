@@ -112,7 +112,10 @@ fun TvHomeScreen(
             playlists?.isEmpty() == true -> EmptyState(stringResource(R.string.no_playlists), actionLabel = stringResource(R.string.add_playlist), onAction = onAddPlaylist)
             all.isEmpty() -> EmptyState(stringResource(R.string.no_channels))
             else -> Column(Modifier.fillMaxSize()) {
-                hero?.let { Hero(it, watchFocus, { h -> lastFocusKey = null; onPlay(h) }, vm::toggleFavorite, onOpenGuide) }
+                // Only reserve the programme title / progress space when this list has a guide at all: without one the
+                // hero stays compact and more rows of channels fit on screen.
+                val hasGuide = all.any { it.nowTitle != null || it.nowStart != null }
+                hero?.let { Hero(it, hasGuide, watchFocus, { h -> lastFocusKey = null; onPlay(h) }, vm::toggleFavorite, onOpenGuide) }
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(start = 56.dp, end = 32.dp, bottom = 32.dp, top = 12.dp),
@@ -154,6 +157,7 @@ fun TvHomeScreen(
 @Composable
 private fun Hero(
     item: ChannelListItem,
+    hasGuide: Boolean,
     watchFocus: FocusRequester,
     onPlay: (ChannelListItem) -> Unit,
     onFavorite: (ChannelListItem) -> Unit,
@@ -168,9 +172,9 @@ private fun Hero(
             Text(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), color = p.textSecondary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
             LiveBadge(small = true)
         }
-        // Every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
+        // With a guide every block keeps a fixed height (two title lines, the progress slot), so moving between channels never
         // moves the buttons or the rows below: only the words change.
-        Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
+        if (hasGuide) Box(Modifier.padding(top = 12.dp).height(HERO_TITLE_HEIGHT), contentAlignment = Alignment.BottomStart) {
             // The big line is the programme on now; without a guide it would only repeat the header's channel name.
             item.nowTitle?.let { Text(
                 it, color = p.textPrimary, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold,
@@ -178,7 +182,7 @@ private fun Hero(
             ) }
         }
         Text(c.groupName, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
-        Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
+        if (hasGuide) Column(Modifier.height(HERO_PROGRESS_HEIGHT)) {
             if (item.nowStart != null && item.nowEnd != null) {
                 SdProgress(ProgramTime.progress(item.nowStart, item.nowEnd, now), Modifier.width(350.dp).padding(top = 14.dp))
                 Row(Modifier.width(350.dp).padding(top = 8.dp)) {
@@ -187,7 +191,7 @@ private fun Hero(
                 }
             }
         }
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(top = if (hasGuide) 4.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             HeroButton(Icons.Default.PlayArrow, stringResource(R.string.watch_now), Modifier.focusRequester(watchFocus)) { onPlay(item) }
             HeroButton(
                 if (item.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
