@@ -86,6 +86,7 @@ class PlayerViewModel @Inject constructor(
     val controller: PlayerController,
     val sleep: SleepTimer,
     val pip: PipCoordinator,
+    private val warmer: com.streamdeck.player.core.player.StreamWarmer,
 ) : ViewModel() {
     /** Opened by tapping the mini window: the page fades in around the video instead of a screen transition. */
     val openedFromMini: Boolean = mini.expanding
@@ -280,6 +281,9 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun playLive(c: ChannelEntity) {
         controller.markRequested()
+        // The chosen channel gets the bandwidth; neighbours are warmed once it plays.
+        warmer.cancel()
+        scheduleNeighbourWarmUp(c)
         _channel.value?.takeIf { it.id != c.id && _vodTitle.value == null }?.let { recallChannel = it }
         _channel.value = c
         _catchup.value = null
@@ -373,6 +377,33 @@ class PlayerViewModel @Inject constructor(
     fun next() { viewModelScope.launch { _channel.value?.let { channels.next(it, parental.isUnlocked()) }?.let { playLive(it) } } }
     fun previous() { viewModelScope.launch { _channel.value?.let { channels.previous(it, parental.isUnlocked()) }?.let { playLive(it) } } }
 
+    private var warmJob: Job? = null
+
+    /** Once [c] has played for a few seconds, warms the channels either side of it (the likely next zap). */
+    private fun scheduleNeighbourWarmUp(c: ChannelEntity) {
+        warmJob?.cancel()
+        warmJob = viewModelScope.launch {
+            controller.state.first { it is com.streamdeck.player.core.player.PlaybackState.Playing }
+            delay(NEIGHBOUR_WARM_DELAY_MS)
+            if (_channel.value?.id != c.id) return@launch
+            val unlocked = parental.isUnlocked()
+            val targets = listOfNotNull(channels.next(c, unlocked), channels.previous(c, unlocked))
+                .filter { it.id != c.id }
+                .mapNotNull { warmTarget(it) }
+            warmer.warm(targets)
+        }
+    }
+
+    private suspend fun warmTarget(c: ChannelEntity): com.streamdeck.player.core.player.WarmTarget? =
+        runCatching { resolver.resolve(c) }.getOrNull()?.let { s ->
+            com.streamdeck.player.core.player.WarmTarget(
+                url = s.url,
+                userAgent = s.userAgent,
+                headers = buildMap { putAll(s.headers); s.referrer?.let { put("Referer", it) } },
+                allowCleartext = s.allowCleartext,
+            )
+        }
+
     private val _zapPreview = MutableStateFlow<ZapPreview?>(null)
 
     /** Channel the remote is zapping towards; only committed to the player once the keys go quiet ([ZAP_COMMIT_MS]). */
@@ -393,6 +424,8 @@ class PlayerViewModel @Inject constructor(
             val target = (if (forward) channels.next(from, unlocked) else channels.previous(from, unlocked)) ?: return@launch
             if (seq != zapSeq) return@launch
             _zapPreview.value = ZapPreview(target, null)
+            // Start warming the channel the zap points at while the banner shows; the next press cancels it.
+            warmTarget(target)?.let { warmer.warm(listOf(it)) }
             // Now-playing title for the banner; a missing guide just leaves it out.
             val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
             if (seq == zapSeq && now != null) _zapPreview.value = ZapPreview(target, now)
@@ -584,6 +617,9 @@ class PlayerViewModel @Inject constructor(
 
         /** Quiet time after the last ▲▼ before the zapped-to channel actually starts. */
         const val ZAP_COMMIT_MS = 300L
+
+        /** How long a channel plays before its neighbours are warmed. */
+        private const val NEIGHBOUR_WARM_DELAY_MS = 4_000L
 
         /** Pseudo group id of the favourites tab in the channel list. */
         const val FAVORITES_GROUP = -1L
