@@ -2,36 +2,28 @@
 
 package com.streamdeck.player.core.player
 
-import androidx.media3.common.C
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
-import androidx.media3.exoplayer.upstream.DefaultAllocator
 import okhttp3.Dns
 import java.net.Inet4Address
 import java.net.InetAddress
 
 /**
- * [DefaultLoadControl] whose first start (not a rebuffer) needs only [fastStartMs] of media when [fastStart] says the
- * connection is far faster than the stream, so the rest arrives long before it is needed. On a connection close to the
- * stream's bitrate it keeps the normal start buffer (an early start there just stalls a second later).
+ * A [DefaultLoadControl] whose first start (not a rebuffer) needs only [fastStartMs] of media when [fastStart] says
+ * the connection is far faster than the stream, so the rest arrives long before it is needed. On a connection close
+ * to the stream's bitrate it keeps the normal start buffer (an early start there just stalls a second later).
+ * Delegates everything else, so it does not depend on DefaultLoadControl's constructor across Media3 versions.
  */
 internal class AdaptiveStartLoadControl(
     d: BufferDurations,
     private val fastStartMs: Int,
     private val fastStart: () -> Boolean,
-) : DefaultLoadControl(
-    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-    d.minMs,
-    d.maxMs,
-    d.startMs,
-    d.rebufferMs,
-    C.LENGTH_UNSET,
-    false,
-    0,
-    false,
-) {
+    private val inner: DefaultLoadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(d.minMs, d.maxMs, d.startMs, d.rebufferMs)
+        .build(),
+) : LoadControl by inner {
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-        if (super.shouldStartPlayback(parameters)) return true
+        if (inner.shouldStartPlayback(parameters)) return true
         if (parameters.rebuffering || !fastStart()) return false
         val buffered = androidx.media3.common.util.Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed)
         return buffered >= fastStartMs * 1_000L
