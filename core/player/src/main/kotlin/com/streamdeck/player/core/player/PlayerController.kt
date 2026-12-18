@@ -125,6 +125,9 @@ class PlayerController @Inject constructor(
     /** True when the current source was opened as HLS only because [hlsMemory] said so. */
     private var mimeFromMemory = false
 
+    /** True once the current source decoded a frame: it is alive, just slow, so the stall watchdog leaves it alone. */
+    private var sourceShowedFrame = false
+
     /** True while the current source plays as HLS after the container sniff failed; remembered once it starts. */
     private var learnHls = false
 
@@ -219,6 +222,7 @@ class PlayerController @Inject constructor(
             }
             publish()
         }
+        override fun onRenderedFirstFrame() { sourceShowedFrame = true }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
                 firstFrameMeasured = true
@@ -345,6 +349,7 @@ class PlayerController @Inject constructor(
         val url = sources[sourceIndex]
         hlsFallbackTried = false
         learnHls = false
+        sourceShowedFrame = false
         pausedAtMs = 0L
         startedPlaying = false
         rebuffers.clear()
@@ -363,7 +368,8 @@ class PlayerController @Inject constructor(
             stallJob = scope.launch {
                 delay(SOURCE_STALL_MS)
                 val now = _player.value
-                if (now != null && now.playbackState != Player.STATE_READY && now.playbackState != Player.STATE_ENDED) {
+                val loading = sourceShowedFrame || (now?.bufferedPosition ?: 0L) > 0L
+                if (now != null && !loading && now.playbackState != Player.STATE_READY && now.playbackState != Player.STATE_ENDED) {
                     failoverToNextSource()
                 }
             }
@@ -638,7 +644,7 @@ class PlayerController @Inject constructor(
         private const val REQUEST_CLOCK_MAX_MS = 30_000L
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
-        private const val SOURCE_STALL_MS = 6_000L
+        private const val SOURCE_STALL_MS = 8_000L
 
         /** Connect timeout of the player's HTTP client, in seconds. */
         private const val PLAYER_CONNECT_TIMEOUT_S = 5L
@@ -710,9 +716,8 @@ internal data class BufferDurations(val minMs: Int, val maxMs: Int, val startMs:
 
 internal fun BufferProfile.durations(): BufferDurations = when (this) {
     BufferProfile.LOW_LATENCY -> BufferDurations(2_000, 10_000, 500, 1_000)
-    // Start as soon as ~1 s is buffered (Media3's default waits 2.5 s); the larger min/max still build a deep buffer.
-    BufferProfile.BALANCED -> BufferDurations(15_000, 50_000, 1_000, 2_500)
-    BufferProfile.STABLE -> BufferDurations(30_000, 120_000, 2_000, 5_000)
+    BufferProfile.BALANCED -> BufferDurations(15_000, 50_000, 2_500, 5_000)
+    BufferProfile.STABLE -> BufferDurations(30_000, 120_000, 5_000, 10_000)
 }
 
 /** Restricts MediaCodec to software implementations for the “仅软件解码” switch. */
