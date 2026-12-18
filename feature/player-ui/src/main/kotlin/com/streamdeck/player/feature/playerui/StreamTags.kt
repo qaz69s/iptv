@@ -35,14 +35,18 @@ data class StreamTags(
     val videoCodec: String? = null,
     val audio: String? = null,
     val bitrate: String? = null,
-    /** Diagnostic: this channel's time to first frame and the median of recent starts. */
+    /** This channel's start time (“0.55s”, plus “卡1” after a stall); its own chip, coloured by [startupLevel]. */
     val startup: String? = null,
+    /** 0 fast (under 1 s), 1 fair (under 2.5 s), 2 slow. */
+    val startupLevel: Int = 0,
+    /** Where the time went and the median of recent starts, shown on demand. */
+    val startupDetail: String? = null,
 ) {
     /** Highlighted tags first (HDR / Dolby), then the plain ones. */
     val highlighted: List<String> get() = listOfNotNull(hdr, audio?.takeIf { it.startsWith("Dolby") || it.startsWith("DTS") })
     val plain: List<String>
-        get() = listOfNotNull(resolution, frameRate, videoCodec, audio?.takeUnless { it in highlighted }, bitrate, startup)
-    val isEmpty: Boolean get() = highlighted.isEmpty() && plain.isEmpty()
+        get() = listOfNotNull(resolution, frameRate, videoCodec, audio?.takeUnless { it in highlighted }, bitrate)
+    val isEmpty: Boolean get() = highlighted.isEmpty() && plain.isEmpty() && startup == null
 }
 
 @OptIn(UnstableApi::class)
@@ -97,12 +101,24 @@ fun rememberStreamTags(player: Player?): StreamTags {
         videoCodec = video?.let(::videoCodecLabel),
         audio = audio?.let(::audioLabel),
         bitrate = (measured ?: declared.takeIf { it > 0 })?.let(::formatBitrate),
-        startup = startup?.takeIf { it.lastMs != null }?.let {
-            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d) · 卡%d", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count, it.stalls) +
-                (it.phases?.let { p -> " · $p" } ?: "")
+        startup = startup?.lastMs?.let { ms ->
+            String.format(Locale.US, "%.2fs", ms / 1000.0) + (startup?.stalls?.takeIf { it > 0 }?.let { " · 卡$it" } ?: "")
+        },
+        startupLevel = startup?.lastMs.let { ms ->
+            when {
+                ms == null || ms < FAST_START_MS -> 0
+                ms < FAIR_START_MS -> 1
+                else -> 2
+            }
+        },
+        startupDetail = startup?.takeIf { it.lastMs != null }?.let {
+            listOfNotNull(it.phases, String.format(Locale.US, "中位 %.2fs（%d 次）", (it.medianMs ?: 0L) / 1000.0, it.count)).joinToString("  ｜  ")
         },
     )
 }
+
+private const val FAST_START_MS = 1_000L
+private const val FAIR_START_MS = 2_500L
 
 private fun Player.selectedFormat(type: Int): Format? =
     currentTracks.groups.firstOrNull { it.type == type && it.isSelected }?.let { g ->

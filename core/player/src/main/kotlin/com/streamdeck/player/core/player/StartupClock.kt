@@ -14,23 +14,23 @@ data class StartupStats(
     val medianMs: Long?,
     val count: Int,
     val stalls: Int = 0,
-    /** Where the last start's time went, e.g. "解0.05 表0.21 片0.35 画0.12 播0.09"; "预载" when it was preloaded. */
+    /** Where the last start's time went, e.g. "解析 0.05 · 列表 0.21 · 首片 0.35 · 首帧 0.12 · 起播 0.09"; "预载" when it was preloaded. */
     val phases: String? = null,
 )
 
 /** Steps of a channel start, in the order they normally happen. */
 enum class StartupPhase(val label: String) {
     /** The app resolved the channel's URL and handed it to the player. */
-    OPENED("解"),
+    OPENED("解析"),
 
     /** The (first) HLS / DASH playlist arrived. */
-    PLAYLIST("表"),
+    PLAYLIST("列表"),
 
     /** The first media data was parsed (the format of the first segment / of the TS stream is known). */
-    MEDIA("片"),
+    MEDIA("首片"),
 
     /** The first video frame was on screen. */
-    FRAME("画"),
+    FRAME("首帧"),
 }
 
 /**
@@ -79,18 +79,18 @@ object StartupClock {
         synchronized(marks) { preloaded = true }
     }
 
-    /** "解0.05 表0.21 …": time from the previous reached phase to each phase, then to playback ("播"). */
+    /** "解析 0.05 · 列表 0.21 · …": time from the previous reached phase to each phase, then to playback ("播"). */
     private fun phaseText(endMs: Long): String? = synchronized(marks) {
         if (originMs == 0L) return null
         val parts = mutableListOf<String>()
         if (preloaded) parts += "预载"
         var prev = originMs
         for ((phase, at) in marks.entries.sortedBy { it.value }) {
-            parts += String.format(java.util.Locale.US, "%s%.2f", phase.label, (at - prev).coerceAtLeast(0) / 1000.0)
+            parts += String.format(java.util.Locale.US, "%s %.2f", phase.label, (at - prev).coerceAtLeast(0) / 1000.0)
             prev = at
         }
-        parts += String.format(java.util.Locale.US, "播%.2f", (endMs - prev).coerceAtLeast(0) / 1000.0)
-        parts.joinToString(" ")
+        parts += String.format(java.util.Locale.US, "起播 %.2f", (endMs - prev).coerceAtLeast(0) / 1000.0)
+        parts.joinToString(" · ")
     }
 
     /** The playing channel went back to buffering. */

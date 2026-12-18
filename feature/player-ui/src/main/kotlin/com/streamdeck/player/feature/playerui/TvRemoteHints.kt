@@ -1,6 +1,7 @@
 package com.streamdeck.player.feature.playerui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,13 +41,9 @@ internal fun BoxScope.ZapBanner(preview: ZapPreview?, tags: StreamTags? = null) 
             Column {
                 Text(c.name, color = Chrome.OnGlass, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 z.nowTitle?.let { Text(it, color = Chrome.OnGlassMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                // Once the stream is playing: HDR / Dolby Vision, resolution, codec, bitrate.
-                if (tags != null && !tags.isEmpty) {
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        tags.highlighted.forEach { StreamTag(it, highlighted = true) }
-                        tags.plain.forEach { StreamTag(it, highlighted = false) }
-                    }
-                }
+                // Once the stream is playing: HDR / Dolby Vision, resolution, codec, bitrate, start time. The line's
+                // height is held from the start so the banner never grows when they arrive.
+                if (tags != null) StreamTagRow(tags, Modifier.padding(top = 6.dp).height(PHONE_TAG_ROW_HEIGHT))
             }
         }
     }
