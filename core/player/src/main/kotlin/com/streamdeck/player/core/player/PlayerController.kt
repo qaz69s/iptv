@@ -202,7 +202,7 @@ class PlayerController @Inject constructor(
         // Low-RAM devices (1 GB boxes) never use the large “stable” buffer (spec §5 降级策略).
         val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         val b = (if (lowRam && cfg.buffer == BufferProfile.STABLE) BufferProfile.BALANCED else cfg.buffer).durations()
-        val load = AdaptiveStartLoadControl(b, FAST_START_MS) { fastStartAllowed() }
+        val load = AdaptiveStartLoadControl(b, FAST_START_MS, fastStart = { fastStartAllowed() })
         val upstream = DataSource.Factory { httpFactory.createDataSource() }
         val dataSource = DefaultDataSource.Factory(context, upstream)
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
