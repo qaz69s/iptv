@@ -3,6 +3,7 @@ package com.streamdeck.player.feature.playerui
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import com.streamdeck.player.core.player.StartupClock
 import java.util.Locale
 
 /**
@@ -33,11 +35,13 @@ data class StreamTags(
     val videoCodec: String? = null,
     val audio: String? = null,
     val bitrate: String? = null,
+    /** Diagnostic: this channel's time to first frame and the median of recent starts. */
+    val startup: String? = null,
 ) {
     /** Highlighted tags first (HDR / Dolby), then the plain ones. */
     val highlighted: List<String> get() = listOfNotNull(hdr, audio?.takeIf { it.startsWith("Dolby") || it.startsWith("DTS") })
     val plain: List<String>
-        get() = listOfNotNull(resolution, frameRate, videoCodec, audio?.takeUnless { it in highlighted }, bitrate)
+        get() = listOfNotNull(resolution, frameRate, videoCodec, audio?.takeUnless { it in highlighted }, bitrate, startup)
     val isEmpty: Boolean get() = highlighted.isEmpty() && plain.isEmpty()
 }
 
@@ -78,6 +82,7 @@ fun rememberStreamTags(player: Player?): StreamTags {
     }
     val video = remember(player, tracksVersion) { player?.selectedFormat(C.TRACK_TYPE_VIDEO) }
     val audio = remember(player, tracksVersion) { player?.selectedFormat(C.TRACK_TYPE_AUDIO) }
+    val startup by StartupClock.stats.collectAsState()
     val h = height.takeIf { it > 0 } ?: video?.height?.takeIf { it > 0 } ?: 0
     val declared = listOfNotNull(video?.bitrate, audio?.bitrate).filter { it != Format.NO_VALUE && it > 0 }.sum().toLong()
     return StreamTags(
@@ -92,6 +97,9 @@ fun rememberStreamTags(player: Player?): StreamTags {
         videoCodec = video?.let(::videoCodecLabel),
         audio = audio?.let(::audioLabel),
         bitrate = (measured ?: declared.takeIf { it > 0 })?.let(::formatBitrate),
+        startup = startup?.takeIf { it.lastMs != null }?.let {
+            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d) · 卡%d", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count, it.stalls)
+        },
     )
 }
 

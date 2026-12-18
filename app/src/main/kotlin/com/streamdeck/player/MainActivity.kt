@@ -91,6 +91,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         rememberSplashTheme()
+        showLastCrash()
         addOnPictureInPictureModeChangedListener { info ->
             pip.inPip.value = info.isInPictureInPictureMode
             if (info.isInPictureInPictureMode) {
@@ -163,7 +164,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun canPip(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTv() &&
+    private fun canPip(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !isTv() &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     /**
@@ -267,6 +269,30 @@ class MainActivity : FragmentActivity() {
         if (!showing || controller.playerFlow.value?.isPlaying != true) return
         val rect = pip.sourceRect.value.takeIf { !pip.playerScreenVisible.value && mini.info.value != null }
         runCatching { enterPictureInPictureMode(pipParams(autoEnter = false, rect = rect)) }
+    }
+
+    /** Shows (once) the stack trace saved by the last crash, selectable so it can be copied into a bug report. */
+    private fun showLastCrash() {
+        val f = filesDir.resolve(StreamDeckApp.CRASH_FILE)
+        if (!f.exists()) return
+        val text = runCatching { f.readText() }.getOrDefault("")
+        f.delete()
+        if (text.isBlank()) return
+        val view = android.widget.TextView(this).apply {
+            this.text = text.take(6_000)
+            setTextIsSelectable(true)
+            textSize = 11f
+            setPadding(40, 24, 40, 24)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("上次崩溃日志")
+            .setView(android.widget.ScrollView(this).apply { addView(view) })
+            .setPositiveButton("复制") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 }
 

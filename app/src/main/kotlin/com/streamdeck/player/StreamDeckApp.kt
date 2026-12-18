@@ -38,6 +38,12 @@ class StreamDeckApp : Application(), Configuration.Provider, ImageLoaderFactory 
 
     override fun onCreate() {
         super.onCreate()
+        // Keep the last crash's stack trace so the next launch can show it (MainActivity) for bug reports.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { filesDir.resolve(CRASH_FILE).writeText(android.util.Log.getStackTraceString(e)) }
+            previous?.uncaughtException(t, e)
+        }
         appScope.launch { playlists.applyUpdatePolicies() }
         appScope.launch {
             settings.settings.map { it.epgUpdateHours to !it.allowMetered }.distinctUntilChanged().collect { (hours, unmetered) ->
@@ -57,5 +63,9 @@ class StreamDeckApp : Application(), Configuration.Provider, ImageLoaderFactory 
             .crossfade(!lowRam)
             .respectCacheHeaders(false)
             .build()
+    }
+
+    companion object {
+        const val CRASH_FILE = "last_crash.txt"
     }
 }

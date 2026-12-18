@@ -25,7 +25,6 @@ import com.streamdeck.player.core.designsystem.ChannelLogo
 import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.LogoSize
 import com.streamdeck.player.core.designsystem.SdMotion
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -52,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -425,7 +423,8 @@ internal fun SourceChip(source: SourceInfo?, onClick: () -> Unit) {
 fun rememberConnecting(player: androidx.media3.common.Player?): Boolean {
     var connecting by androidx.compose.runtime.remember(player) {
         androidx.compose.runtime.mutableStateOf(
-            player != null && player.videoSize == androidx.media3.common.VideoSize.UNKNOWN &&
+            player != null &&
+                player.videoSize == androidx.media3.common.VideoSize.UNKNOWN &&
                 player.playbackState != androidx.media3.common.Player.STATE_READY,
         )
     }

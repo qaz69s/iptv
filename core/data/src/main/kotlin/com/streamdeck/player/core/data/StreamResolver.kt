@@ -1,12 +1,17 @@
 package com.streamdeck.player.core.data
 
+import android.content.Context
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.PlaylistDao
 import com.streamdeck.player.core.database.PlaylistType
 import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.network.XtreamUrls
 import com.streamdeck.player.parser.M3uParser
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,12 +45,17 @@ class StreamUnavailableException(message: String) : IllegalStateException(messag
 
 @Singleton
 class StreamResolver @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val playlistDao: PlaylistDao,
     private val accounts: XtreamAccounts,
     http: OkHttpClient,
 ) {
     private val quickHttp: OkHttpClient by lazy { http.newBuilder().callTimeout(SOURCES_TIMEOUT_MS, TimeUnit.MILLISECONDS).build() }
     private val mirrorCache = ConcurrentHashMap<String, List<String>>()
+
+    /** Last good remote sources list per list URL, so a cold start does not wait on the network for it. */
+    private val diskMirrors by lazy { context.getSharedPreferences("remote_mirrors", Context.MODE_PRIVATE) }
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Alternative sources listed in the channel's remote sources playlist (`gooodies-sources`), without [primary].
@@ -54,9 +64,24 @@ class StreamResolver @Inject constructor(
      */
     suspend fun remoteMirrors(c: ChannelEntity, primary: String): List<String> {
         val src = c.sourcesUrl ?: return emptyList()
-        val listed = mirrorCache[src] ?: withContext(Dispatchers.IO) { fetchSources(c, src) }.also { if (it.isNotEmpty()) mirrorCache[src] = it }
+        val listed = mirrorCache[src]
+            ?: withContext(Dispatchers.IO) { cachedOnDisk(src) }?.also { cached ->
+                // Use the saved list now and refresh it in the background for next time.
+                mirrorCache[src] = cached
+                refreshScope.launch { store(src, fetchSources(c, src)) }
+            }
+            ?: withContext(Dispatchers.IO) { fetchSources(c, src) }.also { store(src, it) }
         if (listed.isEmpty()) return emptyList()
         return if (primary in listed) listed - primary else listed.drop(1)
+    }
+
+    private fun cachedOnDisk(src: String): List<String>? =
+        diskMirrors.getString(src, null)?.lines()?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
+
+    private fun store(src: String, urls: List<String>) {
+        if (urls.isEmpty()) return
+        mirrorCache[src] = urls
+        diskMirrors.edit().putString(src, urls.joinToString("\n")).apply()
     }
 
     private suspend fun fetchSources(c: ChannelEntity, src: String): List<String> = runCatching {

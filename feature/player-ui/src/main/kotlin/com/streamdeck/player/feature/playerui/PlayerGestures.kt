@@ -300,7 +300,10 @@ fun Modifier.playerGestures(
                         val dir = if (landscape) 1f else -1f
                         val commit = completed && fullscreenSwipeCommits(total.y * dir, tracker.calculateVelocity().y * dir, swipeDistance, flingVelocity)
                         onFullscreenDragEnd(commit)
-                        val minimize = !landscape && !expanded && onMinimize != null && completed &&
+                        val minimize = !landscape &&
+                            !expanded &&
+                            onMinimize != null &&
+                            completed &&
                             fullscreenSwipeCommits(total.y, tracker.calculateVelocity().y, swipeDistance, flingVelocity)
                         if (minimize || commit) activity.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
                         when {

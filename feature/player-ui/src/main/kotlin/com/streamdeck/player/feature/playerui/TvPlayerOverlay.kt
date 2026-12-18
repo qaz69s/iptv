@@ -305,19 +305,21 @@ private fun InfoBar(
         }
         ProgressSection(program, player, now)
         sleepLeftMs?.let { Text(stringResource(R.string.sleep_remaining, formatDuration(it)), color = p.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp)) }
-        if (showActions) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TvAction(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play), Modifier.focusRequester(primaryFocus), onTogglePause)
-            when {
-                catchup != null -> TvAction(Icons.Default.LiveTv, stringResource(R.string.go_live), onClick = onGoLive)
-                canStartOver -> TvAction(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.start_over), onClick = onStartOver)
-            }
-            // Channels with mirror URLs: the button shows the line playing (线路 1/3) and moves to the next one.
-            source?.let { s -> TvAction(Icons.Default.SwapHoriz, stringResource(R.string.source_line, s.index + 1, s.count), onClick = onSwitchSource) }
-            TvAction(Icons.Default.Subtitles, stringResource(R.string.subtitles)) { onOpenPanel(setOf(PanelSection.TEXT)) }
-            TvAction(Icons.Default.GraphicEq, stringResource(R.string.audio_track)) { onOpenPanel(setOf(PanelSection.AUDIO, PanelSection.VIDEO)) }
-            TvAction(Icons.Default.AspectRatio, stringResource(R.string.aspect)) { onOpenPanel(setOf(PanelSection.ASPECT)) }
-            onToggleFavorite?.let { toggle ->
-                TvAction(if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline, stringResource(if (isFavorite) R.string.unfavorite else R.string.favorite), onClick = toggle)
+        if (showActions) {
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TvAction(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play), Modifier.focusRequester(primaryFocus), onTogglePause)
+                when {
+                    catchup != null -> TvAction(Icons.Default.LiveTv, stringResource(R.string.go_live), onClick = onGoLive)
+                    canStartOver -> TvAction(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.start_over), onClick = onStartOver)
+                }
+                // Channels with mirror URLs: the button shows the line playing (线路 1/3) and moves to the next one.
+                source?.let { s -> TvAction(Icons.Default.SwapHoriz, stringResource(R.string.source_line, s.index + 1, s.count), onClick = onSwitchSource) }
+                TvAction(Icons.Default.Subtitles, stringResource(R.string.subtitles)) { onOpenPanel(setOf(PanelSection.TEXT)) }
+                TvAction(Icons.Default.GraphicEq, stringResource(R.string.audio_track)) { onOpenPanel(setOf(PanelSection.AUDIO, PanelSection.VIDEO)) }
+                TvAction(Icons.Default.AspectRatio, stringResource(R.string.aspect)) { onOpenPanel(setOf(PanelSection.ASPECT)) }
+                onToggleFavorite?.let { toggle ->
+                    TvAction(if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline, stringResource(if (isFavorite) R.string.unfavorite else R.string.favorite), onClick = toggle)
+                }
             }
         }
     }

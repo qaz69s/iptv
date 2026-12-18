@@ -10,6 +10,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,5 +128,14 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             onRelease = { FrameHandoff.detached(it); it.player = null; FrameHandoff.rebind() },
             modifier = zoomed,
         )
+
+        // A new channel is loading: dim the previous channel's last frame so it does not look like a frozen picture.
+        val awaiting by com.streamdeck.player.core.player.StartupClock.awaitingFrame.collectAsState()
+        val dim by androidx.compose.animation.core.animateFloatAsState(if (awaiting) 0.7f else 0f, label = "zapDim")
+        if (dim > 0f) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dim)),
+            )
+        }
     }
 }

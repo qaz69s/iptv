@@ -18,7 +18,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,10 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
@@ -87,12 +82,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.streamdeck.player.core.data.EpgStatus
@@ -283,7 +276,7 @@ private fun ColumnScope.PortraitPage(
         } else {
             LazyColumn(state = scheduleState, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
                 if (schedule.isEmpty()) item(key = "empty") { EmptySchedule(vm) }
-                itemsIndexed(schedule, key = { _, it -> "p_${it.id}" }) { i, prog ->
+                itemsIndexed(schedule, key = { _, p -> "p_${p.id}" }) { i, prog ->
                     ScheduleRow(
                         prog, now, vm.canCatchup(prog, now), catchup?.start == prog.start,
                         first = i == 0, last = i == schedule.lastIndex,
@@ -532,7 +525,13 @@ private fun ScheduleRow(
     val past = prog.isPast(now)
     val highlight = live || playingCatchup
     val rail = p.stroke
-    val node = if (highlight) p.accent else if (past) p.textTertiary else p.textSecondary
+    val node = if (highlight) {
+        p.accent
+    } else if (past) {
+        p.textTertiary
+    } else {
+        p.textSecondary
+    }
     FocusSurface(
         onClick = onClick, enabled = live || catchupOk, modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(0.dp), container = if (highlight) p.accent.copy(alpha = 0.08f) else Color.Transparent,
@@ -651,13 +650,13 @@ private fun EmptySchedule(vm: PlayerViewModel) {
                 return@Column
             }
             is EpgRefresh.Failed -> Text(stringResource(
-                    R.string.epg_fix_failed,
-                    when (r.reason) {
-                        com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist)
-                        com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html)
-                        else -> r.reason
-                    },
-                ), color = p.live, style = MaterialTheme.typography.bodyMedium)
+                R.string.epg_fix_failed,
+                when (r.reason) {
+                    com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist)
+                    com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html)
+                    else -> r.reason
+                },
+            ), color = p.live, style = MaterialTheme.typography.bodyMedium)
             is EpgRefresh.Done -> Text(stringResource(R.string.epg_fix_done, r.count), color = p.textSecondary, style = MaterialTheme.typography.bodyMedium)
             EpgRefresh.Idle -> Unit
         }
