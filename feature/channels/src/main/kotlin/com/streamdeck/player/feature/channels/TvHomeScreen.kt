@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.database.ChannelListItem
 import com.streamdeck.player.core.designsystem.ChannelLogo
 import com.streamdeck.player.core.designsystem.LogoSize
+import com.streamdeck.player.core.designsystem.PrefetchChannelLogos
 import com.streamdeck.player.core.designsystem.ClockText
 import com.streamdeck.player.core.designsystem.EmptyState
 import com.streamdeck.player.core.designsystem.FocusSurface
@@ -91,6 +92,13 @@ fun TvHomeScreen(
     val restoreFocus = remember { FocusRequester() }
     val p = SdTheme.palette
     val all = rows.orEmpty().flatMap { it.items }
+    // Warm the logo cache: the first cards of every row, then the rest, so moving along a row never waits on a decode.
+    val logoUrls = remember(rows) {
+        val r = rows.orEmpty()
+        (r.flatMap { it.items.take(LOGO_PREFETCH_HEAD) } + r.flatMap { it.items.drop(LOGO_PREFETCH_HEAD) })
+            .mapNotNull { it.channel.logoUrl }.distinct().take(LOGO_PREFETCH_MAX)
+    }
+    PrefetchChannelLogos(logoUrls, LogoSize.Tile)
     val hero = all.firstOrNull { it.channel.id == heroId } ?: all.firstOrNull()
     val watchFocus = remember { FocusRequester() }
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }
@@ -214,6 +222,8 @@ private fun HeroButton(icon: ImageVector, label: String, modifier: Modifier = Mo
 
 /** Focus has to rest this long on a card before the hero switches to it. */
 private const val HERO_SETTLE_MS = 280L
+private const val LOGO_PREFETCH_HEAD = 12
+private const val LOGO_PREFETCH_MAX = 300
 private val HERO_TITLE_HEIGHT = 88.dp
 private val HERO_PROGRESS_HEIGHT = 56.dp
 private const val RESTORE_FOCUS_DELAY_MS = 60L
