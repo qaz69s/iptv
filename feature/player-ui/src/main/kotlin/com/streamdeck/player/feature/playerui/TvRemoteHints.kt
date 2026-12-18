@@ -27,7 +27,7 @@ internal val TvSafeVertical = 27.dp
  * once the keys go quiet, so this is what the remote is pointing at, not yet what plays.
  */
 @Composable
-internal fun BoxScope.ZapBanner(preview: ZapPreview?) {
+internal fun BoxScope.ZapBanner(preview: ZapPreview?, tags: StreamTags? = null) {
     FadeSwap(preview, Modifier.align(Alignment.TopCenter).padding(top = TvSafeVertical)) { z ->
         val c = z.channel
         Row(
@@ -40,6 +40,13 @@ internal fun BoxScope.ZapBanner(preview: ZapPreview?) {
             Column {
                 Text(c.name, color = Chrome.OnGlass, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 z.nowTitle?.let { Text(it, color = Chrome.OnGlassMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                // Once the stream is playing: HDR / Dolby Vision, resolution, codec, bitrate.
+                if (tags != null && !tags.isEmpty) {
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        tags.highlighted.forEach { StreamTag(it, highlighted = true) }
+                        tags.plain.forEach { StreamTag(it, highlighted = false) }
+                    }
+                }
             }
         }
     }

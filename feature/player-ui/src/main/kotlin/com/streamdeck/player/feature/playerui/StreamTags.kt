@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -51,6 +52,12 @@ fun rememberStreamTags(player: Player?): StreamTags {
         val l = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
             override fun onVideoSizeChanged(videoSize: VideoSize) { height = videoSize.height }
+
+            // A new channel on the same player: drop the last stream's size and bitrate instead of showing them.
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                height = 0
+                measured = null
+            }
         }
         player?.addListener(l)
         val exo = player as? ExoPlayer

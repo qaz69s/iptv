@@ -254,7 +254,7 @@ private fun InfoBar(
 ) {
     val p = SdTheme.palette
     val now by rememberNow(15_000L)
-    val quality = rememberVideoLabel(player)
+    val tags = rememberStreamTags(player)
     val playing = rememberIsPlaying(player)
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -272,7 +272,13 @@ private fun InfoBar(
                         } else {
                             Text(stringResource(R.string.catchup_badge, formatClock(catchup.start)), color = p.accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
                         }
-                        Text(listOfNotNull(quality, program?.category).joinToString(" · "), color = p.textSecondary, style = MaterialTheme.typography.bodyLarge)
+                        // What the stream really is: HDR / Dolby Vision / Dolby audio highlighted, then resolution,
+                        // frame rate, codec, audio and the measured bitrate.
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            tags.highlighted.forEach { StreamTag(it, highlighted = true, large = true) }
+                            tags.plain.forEach { StreamTag(it, highlighted = false, large = true) }
+                        }
+                        program?.category?.let { Text(it, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(start = 10.dp)) }
                     }
                 }
             }

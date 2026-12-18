@@ -165,6 +165,7 @@ fun PlayerScreen(
     var overlayTick by remember { mutableIntStateOf(0) }
     // TV: the top zap banner, kept up for a moment after the switch (the bottom info bar only comes with OK).
     var zapBanner by remember { mutableStateOf<ZapPreview?>(null) }
+    val streamTags = rememberStreamTags(player)
     // TV: channel drawer inside the overlay (◀ / red key) and the 节目单 drawer (▶ / green key).
     var tvChannels by remember { mutableStateOf(false) }
     var tvSchedule by remember { mutableStateOf(false) }
@@ -507,7 +508,7 @@ fun PlayerScreen(
                     StatusLayer(state, onRetry = vm.controller::retry, connecting = connecting)
                     if (numberBuffer.isEmpty()) GestureFeedbackOverlay(feedback)
                     NumberHint(numberBuffer, numberMatch)
-                    ZapBanner(if (overlayVisible) null else zapBanner)
+                    ZapBanner(if (overlayVisible) null else zapBanner, tags = if (zapPreview == null) streamTags else null)
                     if (tv) ExitHint(exitArmed && !overlayVisible)
                     if (tv) {
                         TvSchedulePanel(
