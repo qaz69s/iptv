@@ -294,3 +294,20 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 }
+
+private const val PIP_PARAMS_SETTLE_MS = 150L
+
+/** Splash styles by [theme row × accent], see res/values/splash_themes.xml. */
+private val SPLASH_STYLES = intArrayOf(
+    R.style.Theme_StreamDeck_Starting_S0, R.style.Theme_StreamDeck_Starting_S1, R.style.Theme_StreamDeck_Starting_S2, R.style.Theme_StreamDeck_Starting_S3, R.style.Theme_StreamDeck_Starting_S4,
+    R.style.Theme_StreamDeck_Starting_L0, R.style.Theme_StreamDeck_Starting_L1, R.style.Theme_StreamDeck_Starting_L2, R.style.Theme_StreamDeck_Starting_L3, R.style.Theme_StreamDeck_Starting_L4,
+    R.style.Theme_StreamDeck_Starting_D0, R.style.Theme_StreamDeck_Starting_D1, R.style.Theme_StreamDeck_Starting_D2, R.style.Theme_StreamDeck_Starting_D3, R.style.Theme_StreamDeck_Starting_D4,
+    R.style.Theme_StreamDeck_Starting_A0, R.style.Theme_StreamDeck_Starting_A1, R.style.Theme_StreamDeck_Starting_A2, R.style.Theme_StreamDeck_Starting_A3, R.style.Theme_StreamDeck_Starting_A4,
+)
+
+private const val ACTION_PIP_PREVIOUS = "com.streamdeck.player.PIP_PREVIOUS"
+private const val ACTION_PIP_TOGGLE = "com.streamdeck.player.PIP_TOGGLE"
+private const val ACTION_PIP_NEXT = "com.streamdeck.player.PIP_NEXT"
+private const val REQ_PIP_PREVIOUS = 101
+private const val REQ_PIP_TOGGLE = 102
+private const val REQ_PIP_NEXT = 103
