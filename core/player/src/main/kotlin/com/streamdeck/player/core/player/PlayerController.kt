@@ -98,6 +98,11 @@ class PlayerController @Inject constructor(
     /** True once the current source has played, so later buffering counts as a rebuffer. */
     private var startedPlaying = false
 
+    /** When the caller asked for the stream (elapsedRealtime), for [StartupClock]; 0 when not set. */
+    private var requestedAtMs = 0L
+    private var startClockMs = 0L
+    private var firstFrameMeasured = true
+
     private var config = PlayerConfig()
     private var builtWith: PlayerConfig? = null
     private var allowMetered = true
@@ -197,6 +202,11 @@ class PlayerController @Inject constructor(
             publish()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
+        override fun onRenderedFirstFrame() {
+            if (firstFrameMeasured || startClockMs == 0L) return
+            firstFrameMeasured = true
+            StartupClock.record(android.os.SystemClock.elapsedRealtime() - startClockMs)
+        }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = onPlayPauseChanged(playWhenReady)
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = restoreTracks()
         override fun onPlayerError(error: PlaybackException) = handleError(error)
@@ -261,7 +271,17 @@ class PlayerController @Inject constructor(
         }
     }
 
+    /** Marks the moment the user picked a channel, before its URL is resolved, so startup time includes that work. */
+    fun markRequested() {
+        requestedAtMs = android.os.SystemClock.elapsedRealtime()
+    }
+
     fun play(req: StreamRequest) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        startClockMs = if (requestedAtMs > 0 && now - requestedAtMs < REQUEST_CLOCK_MAX_MS) requestedAtMs else now
+        requestedAtMs = 0L
+        firstFrameMeasured = false
+        StartupClock.reset()
         retryJob?.cancel()
         stallJob?.cancel()
         reconnect.reset()
@@ -575,6 +595,9 @@ class PlayerController @Inject constructor(
             }
             return reason?.trim()?.take(MAX_ERROR_TEXT)?.ifBlank { null }
         }
+
+        /** A request marked longer ago than this is stale and not used as the startup clock's origin. */
+        private const val REQUEST_CLOCK_MAX_MS = 30_000L
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
         private const val SOURCE_STALL_MS = 12_000L

@@ -279,6 +279,7 @@ class PlayerViewModel @Inject constructor(
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
+        controller.markRequested()
         _channel.value?.takeIf { it.id != c.id && _vodTitle.value == null }?.let { recallChannel = it }
         _channel.value = c
         _catchup.value = null
