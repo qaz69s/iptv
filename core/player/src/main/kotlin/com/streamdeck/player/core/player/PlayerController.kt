@@ -192,7 +192,20 @@ class PlayerController @Inject constructor(
         val upstream = DataSource.Factory { httpFactory.createDataSource() }
         val dataSource = DefaultDataSource.Factory(context, upstream)
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+        // Adaptive (multi-bitrate) HLS: start on a mid rung (~540p) instead of guessing 1080p, so the first 4 s segment is
+        // ~1.3 MB rather than ~3 MB; the meter then learns the real speed and steps up after a few seconds of play.
+        val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateEstimate(INITIAL_BITRATE_ESTIMATE)
+            .build()
+        val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
+            context,
+            androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
+                QUALITY_UP_AFTER_MS, QUALITY_DOWN_WITHIN_MS, RETAIN_AFTER_DISCARD_MS, BANDWIDTH_FRACTION,
+            ),
+        )
         return ExoPlayer.Builder(context, renderers)
+            .setBandwidthMeter(meter)
+            .setTrackSelector(selector)
             .setLoadControl(load)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setAudioAttributes(audio, true)
@@ -645,6 +658,13 @@ class PlayerController @Inject constructor(
 
         /** A mirror that has not started playing after this long is treated as dead when another one exists. */
         private const val SOURCE_STALL_MS = 8_000L
+
+        /** First-guess bandwidth for adaptive streams before anything was measured (bits/s). */
+        private const val INITIAL_BITRATE_ESTIMATE = 4_000_000L
+        private const val QUALITY_UP_AFTER_MS = 5_000
+        private const val QUALITY_DOWN_WITHIN_MS = 25_000
+        private const val RETAIN_AFTER_DISCARD_MS = 25_000
+        private const val BANDWIDTH_FRACTION = 0.7f
 
         /** Connect timeout of the player's HTTP client, in seconds. */
         private const val PLAYER_CONNECT_TIMEOUT_S = 5L
