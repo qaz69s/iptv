@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -272,13 +273,14 @@ private fun InfoBar(
                         } else {
                             Text(stringResource(R.string.catchup_badge, formatClock(catchup.start)), color = p.accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
                         }
+                        program?.category?.let { Text(it, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(end = 10.dp)) }
                         // What the stream really is: HDR / Dolby Vision / Dolby audio highlighted, then resolution,
-                        // frame rate, codec, audio and the measured bitrate.
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // frame rate, codec, audio and the measured bitrate. Last on the line and in a slot of fixed
+                        // height, so tags arriving a moment after the picture never move or resize anything else.
+                        Row(Modifier.height(TAG_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             tags.highlighted.forEach { StreamTag(it, highlighted = true, large = true) }
                             tags.plain.forEach { StreamTag(it, highlighted = false, large = true) }
                         }
-                        program?.category?.let { Text(it, color = p.textSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(start = 10.dp)) }
                     }
                 }
             }
@@ -354,3 +356,6 @@ private const val PAGE_FOCUS_DELAY_MS = 32L
 /** Rows a held ▲▼ jumps in the zap list. */
 private const val ZAP_PAGE = 8
 private val DRAWER_WIDTH = 380.dp
+
+/** Height of the stream-tag slot in the info bar: reserved even before the first tag is known. */
+private val TAG_ROW_HEIGHT = 30.dp
