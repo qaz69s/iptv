@@ -33,7 +33,7 @@
     <string name="autoplay_next">Autoplay next episode</string>
     <string name="reconnect_max">Reconnect attempts: %1$d</string>
     <string name="allow_metered">Allow metered networks</string>
-    <string name="allow_metered_hint">Off: no streaming or background updates on mobile data</string>
+    <string name="allow_metered_hint">Off: nothing plays on mobile data</string>
     <string name="sec_epg">TV guide</string>
     <string name="epg_frequency">Update frequency</string>
     <string name="every_hours">Every %1$d hours</string>
@@ -117,9 +117,9 @@
     <string name="epg_err_playlist">The guide (EPG) URL is a playlist link, not a guide, and the playlist names no guide.</string>
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
     <string name="invert_zap_keys">Invert channel keys</string>
-    <string name="invert_zap_keys_hint">▲ / CH+ goes to the next channel instead of the previous one</string>
+    <string name="invert_zap_keys_hint">▲ goes to the next channel</string>
     <string name="preload_neighbours">Preload neighbouring channels</string>
-    <string name="preload_neighbours_hint">Channels above and below start instantly (Wi-Fi / Ethernet only). Leave off if your provider limits channel switching</string>
+    <string name="preload_neighbours_hint">Instant zapping; off if your provider limits it</string>
     <string name="fast_first_frame">Fast first picture</string>
-    <string name="fast_first_frame_hint">TS streams show a picture before the next full key frame; the first second may look smeared</string>
+    <string name="fast_first_frame_hint">Faster picture; first second may smear</string>
 </resources>

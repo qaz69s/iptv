@@ -33,7 +33,7 @@
     <string name="autoplay_next">自动播放下一集</string>
     <string name="reconnect_max">最大重连次数：%1$d</string>
     <string name="allow_metered">允许使用计费网络</string>
-    <string name="allow_metered_hint">关闭后，移动数据下不播放、不后台更新</string>
+    <string name="allow_metered_hint">关闭则移动数据下不播放</string>
     <string name="sec_epg">节目单</string>
     <string name="epg_frequency">更新频率</string>
     <string name="every_hours">每 %1$d 小时</string>
@@ -43,10 +43,10 @@
     <string name="epg_updated">节目单已更新。</string>
     <string name="sec_playlists">播放列表</string>
     <string name="manage_playlists">管理播放列表</string>
-    <string name="manage_playlists_hint">更新策略、明文 HTTP 开关、列表编辑器</string>
+    <string name="manage_playlists_hint">更新、HTTP 开关、编辑</string>
     <string name="sec_parental">家长控制</string>
     <string name="pin_set">设置 PIN</string>
-    <string name="pin_hint">4~6 位数字，打开锁定频道时需要输入</string>
+    <string name="pin_hint">4~6 位数字</string>
     <string name="pin_change">修改 PIN</string>
     <string name="pin_remove">移除 PIN</string>
     <string name="pin_enter">输入 PIN</string>
@@ -59,10 +59,10 @@
     <string name="pin_locked">尝试次数过多，请 %1$d 秒后再试</string>
     <string name="lock_settings">锁定设置页</string>
     <string name="lock_editor">锁定播放列表编辑器</string>
-    <string name="lock_channels_hint">如需锁定单个频道或分组，请到“管理播放列表 → 编辑分组和频道”。</string>
+    <string name="lock_channels_hint">单个频道或分组在列表编辑器里锁定</string>
     <string name="sec_data">备份与数据</string>
     <string name="backup_export">导出备份</string>
-    <string name="backup_export_hint">以 JSON 导出播放列表、收藏、编辑和设置——不会导出密码</string>
+    <string name="backup_export_hint">导出列表、收藏和设置，不含密码</string>
     <string name="backup_import">恢复备份</string>
     <string name="backup_done">备份已保存。</string>
     <string name="backup_invalid">不是 StreamDeck 备份文件</string>
@@ -89,7 +89,7 @@
     <string name="update_interval">每 N 小时</string>
     <string name="interval_hours">小时数</string>
     <string name="allow_cleartext">允许明文 HTTP</string>
-    <string name="allow_cleartext_hint">很多 IPTV 服务器使用 http://；https 的证书校验始终开启。</string>
+    <string name="allow_cleartext_hint">多数 IPTV 用 http://，https 仍校验证书</string>
     <string name="mine_title">我的</string>
     <string name="background_playback_short">后台播放</string>
     <string name="reconnect_short">断线自动重连</string>
@@ -117,9 +117,9 @@
     <string name="epg_err_playlist">节目单（EPG）地址填的是播放列表链接，而且这个列表里没有写节目单地址。</string>
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
     <string name="invert_zap_keys">反转换台方向</string>
-    <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
+    <string name="invert_zap_keys_hint">▲ 切到下一个频道</string>
     <string name="preload_neighbours">预加载相邻频道</string>
-    <string name="preload_neighbours_hint">上下相邻频道秒开（仅 Wi-Fi / 有线）。服务商有频繁转台限制的请勿开启</string>
+    <string name="preload_neighbours_hint">上下频道秒开，限制转台的服务商勿开</string>
     <string name="fast_first_frame">快速出画</string>
-    <string name="fast_first_frame_hint">TS 流不等下一个完整关键帧就出画面，开头一秒可能略有花屏</string>
+    <string name="fast_first_frame_hint">更快出画，开头可能略有花屏</string>
 </resources>
