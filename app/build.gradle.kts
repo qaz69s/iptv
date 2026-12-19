@@ -62,7 +62,12 @@ android {
     testOptions { unitTests.all { it.useJUnitPlatform() } }
     androidResources { generateLocaleConfig = true }
     // liberika and other native dependencies may each ship the NDK C++ runtime.
-    packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
+    packaging {
+        jniLibs.pickFirsts += "**/libc++_shared.so"
+        // Compress native libraries inside the APK (extracted at install). Stored uncompressed, liberika alone
+        // made the download over 100 MB.
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 kotlin { jvmToolchain(17) }
