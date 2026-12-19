@@ -1,5 +1,6 @@
 package com.streamdeck.player.feature.playlist
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,14 +52,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +78,7 @@ import com.streamdeck.player.core.designsystem.FocusSurface
 import com.streamdeck.player.core.designsystem.IconTile
 import com.streamdeck.player.core.designsystem.LoadingState
 import com.streamdeck.player.core.designsystem.PanelAction
+import com.streamdeck.player.core.designsystem.R as DR
 import com.streamdeck.player.core.designsystem.SdButton
 import com.streamdeck.player.core.designsystem.SdButtonStyle
 import com.streamdeck.player.core.designsystem.SdIconButton
@@ -81,6 +89,9 @@ import com.streamdeck.player.core.designsystem.SwitchRow
 import com.streamdeck.player.core.designsystem.onFocusGained
 import com.streamdeck.player.core.designsystem.rememberIsTv
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.DateFormat
+import java.util.Date
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -91,10 +102,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
-import javax.inject.Inject
-import com.streamdeck.player.core.designsystem.R as DR
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -112,6 +119,7 @@ class PlaylistManagerViewModel @Inject constructor(private val repo: PlaylistRep
 
     fun setEnabled(p: PlaylistEntity, enabled: Boolean) { viewModelScope.launch { repo.setEnabled(p.id, enabled) } }
     fun move(p: PlaylistEntity, delta: Int) { viewModelScope.launch { repo.move(p.id, delta) } }
+    fun reorder(ids: List<Long>) { viewModelScope.launch { repo.reorder(ids) } }
     fun delete(p: PlaylistEntity) { viewModelScope.launch { repo.delete(p.id) } }
     fun save(p: PlaylistEntity) { viewModelScope.launch { repo.update(p) } }
 
@@ -184,12 +192,7 @@ fun PlaylistManagerScreen(
                     title = stringResource(R.string.no_playlists_yet), icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 )
                 tv -> TvManager(list, counts, status, onAdd, ::actionsFor)
-                else -> LazyColumn(
-                    Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(list, key = { it.id }) { p -> PhonePlaylistCard(p, counts[p.id], status[p.id], actionsFor(p)) { more = p } }
-                }
+                else -> PhoneReorderList(list, counts, status, ::actionsFor, onMore = { more = it }, onReorder = vm::reorder)
             }
         }
     }
@@ -223,33 +226,116 @@ fun PlaylistManagerScreen(
 
 // ------------------------------------------------------------------------------------------- phone
 
+/**
+ * Phone list with drag-to-reorder: the whole card lifts (shadow + slight scale) and follows the finger from the handle,
+ * neighbours slide out of the way as it crosses their midpoint, and the new order is saved once on release.
+ */
 @Composable
-private fun PhonePlaylistCard(p: PlaylistEntity, count: Int?, status: String?, a: PlaylistActions, onMore: () -> Unit) {
+private fun PhoneReorderList(
+    list: List<PlaylistEntity>,
+    counts: Map<Long, Int>,
+    status: Map<Long, String>,
+    actionsFor: (PlaylistEntity) -> PlaylistActions,
+    onMore: (PlaylistEntity) -> Unit,
+    onReorder: (List<Long>) -> Unit,
+) {
+    var order by remember { mutableStateOf(list) }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val latestList by rememberUpdatedState(list)
+    val latestReorder by rememberUpdatedState(onReorder)
+    LaunchedEffect(list) { if (draggingId == null) order = list }
+    val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+
+    fun endDrag() {
+        val ids = order.map { it.id }
+        draggingId = null
+        dragOffset = 0f
+        if (ids != latestList.map { it.id }) latestReorder(ids)
+    }
+
+    fun dragBy(id: Long, amount: Float) {
+        dragOffset += amount
+        val items = listState.layoutInfo.visibleItemsInfo
+        val cur = items.firstOrNull { it.key == id } ?: return
+        if (order.getOrNull(cur.index)?.id != id) return // layout not caught up with the last swap yet
+        val center = cur.offset + dragOffset + cur.size / 2f
+        val next = items.firstOrNull { it.index == cur.index + 1 }
+        val prev = items.firstOrNull { it.index == cur.index - 1 }
+        if (dragOffset > 0 && next != null && center > next.offset + next.size / 2f) {
+            order = order.toMutableList().apply { add(cur.index + 1, removeAt(cur.index)) }
+            dragOffset -= (next.offset + next.size) - (cur.offset + cur.size)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else if (dragOffset < 0 && prev != null && center < prev.offset + prev.size / 2f) {
+            order = order.toMutableList().apply { add(cur.index - 1, removeAt(cur.index)) }
+            dragOffset += cur.offset - prev.offset
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(), state = listState,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(order, key = { it.id }) { p ->
+            val dragging = p.id == draggingId
+            val lift by animateFloatAsState(if (dragging) 1f else 0f, label = "lift")
+            val itemModifier = if (dragging) {
+                Modifier.zIndex(1f).graphicsLayer {
+                    translationY = dragOffset
+                    scaleX = 1f + 0.03f * lift
+                    scaleY = 1f + 0.03f * lift
+                    shadowElevation = 16.dp.toPx() * lift
+                    shape = RoundedCornerShape(20.dp)
+                    clip = false
+                }
+            } else {
+                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).graphicsLayer {
+                    shadowElevation = 16.dp.toPx() * lift
+                    shape = RoundedCornerShape(20.dp)
+                }
+            }
+            val handle = Modifier.pointerInput(p.id) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        draggingId = p.id
+                        dragOffset = 0f
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDragEnd = { endDrag() },
+                    onDragCancel = { endDrag() },
+                ) { change, amount ->
+                    change.consume()
+                    dragBy(p.id, amount)
+                }
+            }
+            PhonePlaylistCard(p, counts[p.id], status[p.id], actionsFor(p), itemModifier, dragging, handle) { onMore(p) }
+        }
+    }
+}
+
+@Composable
+private fun PhonePlaylistCard(
+    p: PlaylistEntity,
+    count: Int?,
+    status: String?,
+    a: PlaylistActions,
+    modifier: Modifier,
+    dragging: Boolean,
+    handle: Modifier,
+    onMore: () -> Unit,
+) {
     val pal = SdTheme.palette
-    val density = LocalDensity.current
-    val step = with(density) { 72.dp.toPx() }
-    var dragging by remember { mutableStateOf(false) }
-    val up by rememberUpdatedState(a.up)
-    val down by rememberUpdatedState(a.down)
     val dragDesc = stringResource(R.string.drag_to_reorder)
     Column(
-        Modifier.fillMaxWidth().background(pal.card, RoundedCornerShape(20.dp))
+        modifier.fillMaxWidth().background(pal.card, RoundedCornerShape(20.dp))
             .border(if (dragging) 2.dp else 1.dp, if (dragging) pal.accent else pal.stroke.copy(alpha = 0.6f), RoundedCornerShape(20.dp)),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(width = 32.dp, height = 48.dp).semantics { contentDescription = dragDesc }.pointerInput(p.id) {
-                    var acc = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { dragging = true; acc = 0f },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                    ) { change, amount ->
-                        change.consume()
-                        acc += amount
-                        if (acc > step) { acc -= step; down() } else if (acc < -step) { acc += step; up() }
-                    }
-                },
+                Modifier.size(width = 32.dp, height = 48.dp).semantics { contentDescription = dragDesc }.then(handle),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Default.DragIndicator, null, tint = pal.textTertiary) }
             Box(Modifier.alpha(if (p.enabled) 1f else 0.5f)) { IconTile(p.type.icon(), p.type.tint(), size = 48.dp) }
