@@ -98,6 +98,14 @@ class PlaylistRepository @Inject constructor(
         playlistDao.updateAll(list.mapIndexed { idx, p -> p.copy(sortOrder = idx) })
     }
 
+    /** Saves a whole new order at once (drag-to-reorder drops); ids missing from [ids] keep their relative order at the end. */
+    suspend fun reorder(ids: List<Long>) {
+        val list = playlistDao.all()
+        val rank = ids.withIndex().associate { (i, id) -> id to i }
+        val sorted = list.sortedWith(compareBy({ rank[it.id] ?: Int.MAX_VALUE }, { it.sortOrder }))
+        playlistDao.updateAll(sorted.mapIndexed { idx, p -> p.copy(sortOrder = idx) })
+    }
+
     suspend fun delete(id: Long) {
         channelDao.deletePlaylistData(id)
         editorDao.deleteChannelOverrides(id)
