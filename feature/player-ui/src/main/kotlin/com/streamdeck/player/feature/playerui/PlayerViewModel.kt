@@ -281,6 +281,9 @@ class PlayerViewModel @Inject constructor(
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
     private suspend fun playLive(c: ChannelEntity) {
+        // Keep a still of the channel being left, and show the new one's still (if any) until its first frame.
+        _channel.value?.takeIf { it.id != c.id && _vodTitle.value == null && _catchup.value == null }?.let { FrameCache.capture(frameKey(it)) }
+        FrameCache.starting(frameKey(c))
         controller.markRequested()
         // The chosen channel gets the bandwidth; neighbours are warmed once it plays.
         warmer.cancel()
@@ -349,6 +352,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun start(title: String, logo: String?, s: ResolvedStream, live: Boolean, startPositionMs: Long, startIndex: Int = 0) {
+        if (!live) FrameCache.starting(null)
         controller.play(
             StreamRequest(
                 url = s.url, title = title, artworkUrl = logo, userAgent = s.userAgent, referrer = s.referrer,
@@ -375,8 +379,9 @@ class PlayerViewModel @Inject constructor(
 
     fun goLive() { _channel.value?.let { c -> viewModelScope.launch { playLive(c) } } }
 
-    fun next() { viewModelScope.launch { _channel.value?.let { channels.next(it, parental.isUnlocked()) }?.let { playLive(it) } } }
-    fun previous() { viewModelScope.launch { _channel.value?.let { channels.previous(it, parental.isUnlocked()) }?.let { playLive(it) } } }
+    /** PiP window ⏮ ⏭: zap without the banner; a quick run of taps opens only the channel it ends on. */
+    fun next() = zap(forward = true, banner = false)
+    fun previous() = zap(forward = false, banner = false)
 
     private var warmJob: Job? = null
 
@@ -387,6 +392,7 @@ class PlayerViewModel @Inject constructor(
             controller.state.first { it is com.streamdeck.player.core.player.PlaybackState.Playing }
             delay(NEIGHBOUR_WARM_DELAY_MS)
             if (_channel.value?.id != c.id) return@launch
+            if (_catchup.value == null) FrameCache.capture(frameKey(c))
             val unlocked = parental.isUnlocked()
             val targets = listOfNotNull(channels.next(c, unlocked), channels.previous(c, unlocked))
                 .filter { it.id != c.id }
@@ -396,6 +402,8 @@ class PlayerViewModel @Inject constructor(
             if (!controller.preloadNeighbours(targets)) warmer.warm(targets)
         }
     }
+
+    private fun frameKey(c: ChannelEntity) = "${c.playlistId}:${c.uniqueKey}"
 
     /** The URL a start of [c] would open (its remembered line) with its headers, name and logo. */
     private suspend fun warmTarget(c: ChannelEntity): com.streamdeck.player.core.player.WarmTarget? =
@@ -423,26 +431,36 @@ class PlayerViewModel @Inject constructor(
      * Remote ▲▼ / CH± zapping: each press moves the preview one channel ([forward] = next) and the stream is only
      * opened [ZAP_COMMIT_MS] after the last press, so a quick run of presses never starts a stream per channel.
      */
-    fun zap(forward: Boolean) {
+    fun zap(forward: Boolean, banner: Boolean = true) {
         val seq = ++zapSeq
-        val from = _zapPreview.value?.channel ?: _channel.value ?: return
+        val from = zapTarget ?: _channel.value ?: return
         zapJob?.cancel()
         zapJob = viewModelScope.launch {
             val unlocked = parental.isUnlocked()
             val target = (if (forward) channels.next(from, unlocked) else channels.previous(from, unlocked)) ?: return@launch
             if (seq != zapSeq) return@launch
-            _zapPreview.value = ZapPreview(target, null)
-            // Start warming the channel the zap points at while the banner shows; the next press cancels it.
-            warmTarget(target)?.let { warmer.warm(listOf(it)) }
+            zapTarget = target
+            if (banner) _zapPreview.value = ZapPreview(target, null)
             // Now-playing title for the banner; a missing guide just leaves it out.
-            val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
-            if (seq == zapSeq && now != null) _zapPreview.value = ZapPreview(target, now)
-            delay(ZAP_COMMIT_MS)
+            if (banner) {
+                val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
+                if (seq == zapSeq && now != null) _zapPreview.value = ZapPreview(target, now)
+            }
+            // Warm the channel the zap points at only once the presses pause a moment: a fast run through ten
+            // channels must not send ten requests (providers lock accounts that change channel too often).
+            delay(ZAP_WARM_SETTLE_MS)
             if (seq != zapSeq) return@launch
+            warmTarget(target)?.let { warmer.warm(listOf(it)) }
+            delay(ZAP_COMMIT_MS - ZAP_WARM_SETTLE_MS)
+            if (seq != zapSeq) return@launch
+            zapTarget = null
             _zapPreview.value = null
             if (target.id != _channel.value?.id || _catchup.value != null) playLive(target)
         }
     }
+
+    /** The channel a zap run is heading for, until it is committed. */
+    private var zapTarget: ChannelEntity? = null
 
     /** Channel watched before the current one (remote LAST / OK held on live); null until a second channel played. */
     private var recallChannel: ChannelEntity? = null
@@ -451,6 +469,7 @@ class PlayerViewModel @Inject constructor(
     fun recall(): Boolean {
         val c = recallChannel ?: return false
         zapJob?.cancel()
+        zapTarget = null
         _zapPreview.value = null
         viewModelScope.launch { channels.get(c.id)?.takeIf { !it.pending }.let { it ?: channels.byKey(c.playlistId, c.uniqueKey) }?.let { playLive(it) } }
         return true
@@ -625,6 +644,7 @@ class PlayerViewModel @Inject constructor(
 
         /** Quiet time after the last ▲▼ before the zapped-to channel actually starts. */
         const val ZAP_COMMIT_MS = 300L
+        private const val ZAP_WARM_SETTLE_MS = 150L
 
         /** How long a channel plays before its neighbours are warmed. */
         private const val NEIGHBOUR_WARM_DELAY_MS = 4_000L

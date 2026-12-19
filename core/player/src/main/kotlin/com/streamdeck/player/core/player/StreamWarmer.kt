@@ -68,7 +68,9 @@ class StreamWarmer @Inject constructor(okHttp: OkHttpClient) {
                     recent.entries.removeAll { now - it.value > RECENT_MS }
                     (!recent.containsKey(key)).also { if (it) recent[key] = now }
                 }
-                if (!fresh) continue
+                // The provider may count a warm-up as a channel change: stay within its budget.
+                if (!fresh || !ZapGuard.allowExtra()) continue
+                ZapGuard.opened()
                 runCatching { warmOne(t) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.d(TAG, "warm failed: ${it.javaClass.simpleName}") }
                 ensureActive()
             }
@@ -137,7 +139,10 @@ class StreamWarmer @Inject constructor(okHttp: OkHttpClient) {
 
     /** Playlist text and its final URL (after redirects); null on any failure. Stops early on a binary stream. */
     private fun fetchText(t: WarmTarget, url: String): Pair<String, String>? = execute(t, url).use { r ->
-        if (!r.isSuccessful) return null
+        if (!r.isSuccessful) {
+            if (r.code == HTTP_TOO_MANY || r.code == HTTP_FORBIDDEN) ZapGuard.refused(r.code)
+            return null
+        }
         val source = r.body?.source() ?: return null
         source.request(PLAYLIST_MAX_BYTES)
         val bytes = source.buffer.readByteArray(minOf(source.buffer.size, PLAYLIST_MAX_BYTES))
@@ -159,6 +164,9 @@ class StreamWarmer @Inject constructor(okHttp: OkHttpClient) {
     }
 
     private companion object {
+        const val HTTP_TOO_MANY = 429
+        const val HTTP_FORBIDDEN = 403
+
         const val TAG = "SDWarm"
         const val RECENT_MS = 90_000L
         const val GAP_MS = 300L

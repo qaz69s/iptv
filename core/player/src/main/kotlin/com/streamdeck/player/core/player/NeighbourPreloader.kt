@@ -50,12 +50,15 @@ internal class NeighbourPreloader(
     /** Prepares [targets], nearest first; false when preloading is unavailable (off, low-RAM, metered network). */
     fun preload(targets: List<WarmTarget>): Boolean {
         val pm = manager ?: return false
-        if (targets.isEmpty() || isMetered()) return false
+        if (targets.isEmpty() || isMetered() || !ZapGuard.allowExtra()) return false
         job?.cancel()
         val until = SystemClock.elapsedRealtime() + HOT_MS
         job = scope.launch {
             while (true) {
                 remove(keepInUse = true)
+                // Each preload opens the neighbour's stream: stop when the provider's zap budget is spent.
+                if (!ZapGuard.allowExtra()) return@launch
+                targets.forEach { _ -> ZapGuard.opened() }
                 targets.forEachIndexed { i, t ->
                     val source = createSource(t)
                     pm.add(source, i + 1)

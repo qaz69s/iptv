@@ -562,6 +562,7 @@ class PlayerController @Inject constructor(
         firstFrameMeasured = false
         StartupClock.reset(startClockMs)
         StartupClock.mark(StartupPhase.OPENED, now)
+        ZapGuard.opened(now)
         StartupClock.setAwaitingFrame(true)
         streamBitrate = -1
         preconnect(req)

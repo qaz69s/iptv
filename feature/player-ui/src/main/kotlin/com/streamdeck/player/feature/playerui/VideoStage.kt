@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -340,14 +339,8 @@ fun VideoStage(stage: VideoStageState, player: Player?, modifier: Modifier = Mod
                 modifier = Modifier.videoFit(aspect, { videoSize }, { zoom.value }),
             )
 
-            // A new channel is loading: dim the previous channel's last frame so it does not look like a frozen picture.
-            val awaiting by com.streamdeck.player.core.player.StartupClock.awaitingFrame.collectAsState()
-            val dim by androidx.compose.animation.core.animateFloatAsState(if (awaiting) 0.7f else 0f, label = "zapDim")
-            if (dim > 0f) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dim)),
-                )
-            }
+            // A new channel is loading: its last still, or the previous channel's last frame dimmed.
+            ZapFrameOverlay()
         }
     }
     // Rounded corners of the mini window: a SurfaceView ignores Compose clipping (it is its own layer), but since
