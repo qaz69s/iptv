@@ -288,10 +288,7 @@ private fun InfoBar(
                         // What the stream really is: HDR / Dolby Vision / Dolby audio highlighted, then resolution,
                         // frame rate, codec, audio and the measured bitrate. Last on the line and in a slot of fixed
                         // height, so tags arriving a moment after the picture never move or resize anything else.
-                        Row(Modifier.height(TAG_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            tags.highlighted.forEach { StreamTag(it, highlighted = true, large = true) }
-                            tags.plain.forEach { StreamTag(it, highlighted = false, large = true) }
-                        }
+                        StreamTagRow(tags, Modifier.height(TAG_ROW_HEIGHT), large = true)
                     }
                 }
             }

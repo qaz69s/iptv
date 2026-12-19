@@ -72,6 +72,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -371,15 +374,18 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
                 Text(meta, color = p.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
             // What the stream really is, from the playing tracks: HDR / Dolby first (highlighted), then resolution,
-            // frame rate, codec, audio and the measured bitrate. Fades in once the first frame is known.
-            AnimatedVisibility(!tags.isEmpty, enter = fadeIn(SdMotion.enter()) + expandVertically(SdMotion.spatialSnappy()), exit = fadeOut(SdMotion.exit()) + shrinkVertically(SdMotion.exit())) {
-                Row(
-                    Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    tags.highlighted.forEach { StreamTag(it, highlighted = true) }
-                    tags.plain.forEach { StreamTag(it, highlighted = false) }
-                }
+            // frame rate, codec, audio, the measured bitrate and the start time. The row's height is reserved from the
+            // start, so tags fading in a moment after the picture never push anything below them.
+            var detail by rememberSaveable { mutableStateOf(false) }
+            StreamTagRow(
+                tags, Modifier.padding(top = 6.dp).height(PHONE_TAG_ROW_HEIGHT).horizontalScroll(rememberScrollState()),
+                onStartup = { detail = !detail },
+            )
+            AnimatedVisibility(detail && tags.startupDetail != null, enter = fadeIn(SdMotion.enter()) + expandVertically(SdMotion.spatialSnappy()), exit = fadeOut(SdMotion.exit()) + shrinkVertically(SdMotion.exit())) {
+                Text(
+                    tags.startupDetail.orEmpty(), color = p.textTertiary, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 2, modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
         FocusSurface(
@@ -395,6 +401,49 @@ private fun InfoRow(channel: ChannelEntity?, player: Player?, favorite: Boolean,
     }
 }
 
+internal val PHONE_TAG_ROW_HEIGHT = 22.dp
+
+/**
+ * The stream's tags in one line: HDR / Dolby first, then the plain facts, then the start time. The line fades in as a
+ * whole once anything is known, and each tag's figures use tabular digits so a changing bitrate never jiggles its row.
+ */
+@Composable
+internal fun StreamTagRow(tags: StreamTags, modifier: Modifier = Modifier, large: Boolean = false, onStartup: (() -> Unit)? = null) {
+    val alpha by animateFloatAsState(if (tags.isEmpty) 0f else 1f, SdMotion.spec(SdMotion.LONG_MS), label = "tagsAlpha")
+    Row(
+        modifier.graphicsLayer { this.alpha = alpha },
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tags.highlighted.forEach { StreamTag(it, highlighted = true, large = large) }
+        tags.plain.forEach { StreamTag(it, highlighted = false, large = large) }
+        tags.startup?.let { StartupTag(it, tags.startupLevel, large, onStartup) }
+    }
+}
+
+/** The start time as a quiet chip: a dot (green fast, amber fair, red slow) and the seconds. Tap for the breakdown. */
+@Composable
+private fun StartupTag(text: String, level: Int, large: Boolean, onClick: (() -> Unit)?) {
+    val p = SdTheme.palette
+    val dot = when (level) {
+        0 -> Color(0xFF3DBE7A)
+        1 -> Color(0xFFE0A33A)
+        else -> Color(0xFFE0574F)
+    }
+    val shape = RoundedCornerShape(if (large) 6.dp else 5.dp)
+    Row(
+        Modifier.clip(shape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .border(1.dp, p.stroke, shape).padding(horizontal = if (large) 8.dp else 6.dp, vertical = if (large) 3.dp else 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(if (large) 7.dp else 6.dp).background(dot, CircleShape))
+        Text(
+            text, color = p.textSecondary, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            style = (if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall).copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.padding(start = 5.dp),
+        )
+    }
+}
+
 /** One stream fact as a small tag; HDR / Dolby get a gold fill so they read as the premium bits they are. */
 @Composable
 internal fun StreamTag(text: String, highlighted: Boolean, large: Boolean = false) {
@@ -403,7 +452,9 @@ internal fun StreamTag(text: String, highlighted: Boolean, large: Boolean = fals
     Text(
         text,
         color = if (highlighted) Color(0xFF1A1300) else p.textSecondary,
-        style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        style = (if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall).copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
         modifier = Modifier
             .then(if (highlighted) Modifier.background(Color(0xFFE8C46A), shape) else Modifier.border(1.dp, p.stroke, shape))
             .padding(horizontal = if (large) 8.dp else 6.dp, vertical = if (large) 3.dp else 2.dp),
