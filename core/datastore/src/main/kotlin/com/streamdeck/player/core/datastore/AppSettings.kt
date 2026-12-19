@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 enum class DecoderMode { HARDWARE_PREFERRED, SOFTWARE_ONLY }
+
+/** Playback engine: Media3 ExoPlayer, or the liberika Rust engine (Android 8+, arm devices; falls back to ExoPlayer). */
+enum class PlayerEngine { EXOPLAYER, LIBERIKA }
 enum class BufferProfile { LOW_LATENCY, BALANCED, STABLE }
 enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL, STRETCH, ORIGINAL }
 enum class ChannelViewMode { LIST, GRID, COMPACT }
@@ -26,6 +29,7 @@ data class AppSettings(
     val accentIndex: Int = 0,
     val fontScale: Float = 1f,
     val decoder: DecoderMode = DecoderMode.HARDWARE_PREFERRED,
+    val engine: PlayerEngine = PlayerEngine.EXOPLAYER,
     val buffer: BufferProfile = BufferProfile.BALANCED,
     val aspect: AspectMode = AspectMode.FIT,
     val autoResume: Boolean = false,

@@ -129,6 +129,8 @@ fun VideoSurface(player: Player?, aspect: AspectMode, style: SubtitleStyle, modi
             modifier = zoomed,
         )
 
+        LiberikaVideoLayer(Modifier.matchParentSize())
+
         // A new channel is loading: dim the previous channel's last frame so it does not look like a frozen picture.
         val awaiting by com.streamdeck.player.core.player.StartupClock.awaitingFrame.collectAsState()
         val dim by androidx.compose.animation.core.animateFloatAsState(if (awaiting) 0.7f else 0f, label = "zapDim")

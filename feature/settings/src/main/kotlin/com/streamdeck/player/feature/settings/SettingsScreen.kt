@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.BufferProfile
 import com.streamdeck.player.core.datastore.DecoderMode
+import com.streamdeck.player.core.datastore.PlayerEngine
 import com.streamdeck.player.core.datastore.LocaleStore
 import com.streamdeck.player.core.datastore.LogoShape
 import com.streamdeck.player.core.datastore.ThemeMode
@@ -161,6 +162,11 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                     val decoderOpts = DecoderMode.entries.map { Choice<Any>(it, stringResource(it.label())) }
                     SettingsRow(decoder, icon = Icons.Default.PlayArrow, tint = p.hueGreen, value = stringResource(s.decoder.shortLabel())) {
                         pick(decoder, decoderOpts, s.decoder) { v -> vm.update { it.copy(decoder = v as DecoderMode) } }
+                    }
+                    val engine = stringResource(R.string.engine)
+                    val engineOpts = PlayerEngine.entries.map { Choice<Any>(it, stringResource(it.label())) }
+                    SettingsRow(engine, icon = Icons.Default.PlayArrow, tint = p.hueBlue, value = stringResource(s.engine.label())) {
+                        pick(engine, engineOpts, s.engine) { v -> vm.update { it.copy(engine = v as PlayerEngine) } }
                     }
                     val buffer = stringResource(R.string.buffer)
                     val bufferOpts = BufferProfile.entries.map { Choice<Any>(it, stringResource(it.label())) }
@@ -399,6 +405,11 @@ private fun LogoShape.label() = when (this) {
     LogoShape.ROUNDED -> R.string.logo_shape_rounded
     LogoShape.SQUARE -> R.string.logo_shape_square
     LogoShape.CIRCLE -> R.string.logo_shape_circle
+}
+
+private fun PlayerEngine.label() = when (this) {
+    PlayerEngine.EXOPLAYER -> R.string.engine_exo
+    PlayerEngine.LIBERIKA -> R.string.engine_liberika
 }
 
 private fun DecoderMode.label() = when (this) {

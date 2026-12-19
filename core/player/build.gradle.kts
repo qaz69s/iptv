@@ -5,6 +5,13 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val erikaVersion = "0.3.9"
+val erikaAbis = mapOf(
+    "arm64-v8a" to "2b4b2f7af21a3a11ddf54cc83656a0333edd83d0e4add9ab04d9d7f62c7875e1",
+    "armeabi-v7a" to "da7697fb440d9947069f4c1ee69c821ecd55397ae0612c90e3376c7f02a7ae36",
+)
+val erikaJniDir = layout.buildDirectory.dir("generated/erika/jniLibs")
+
 android {
     namespace = "com.streamdeck.player.core.player"
     compileSdk = 35
@@ -14,9 +21,63 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions { unitTests.all { it.useJUnitPlatform() } }
+    sourceSets["main"].jniLibs.srcDir(erikaJniDir.get().asFile)
 }
 
 kotlin { jvmToolchain(17) }
+
+// liberika engine (https://github.com/AimesSoft/liberika, MPL-2.0): the upstream Android prebuilt is downloaded once
+// into the Gradle cache, checked against its published SHA-256, and its two libraries packaged for the arm ABIs.
+tasks.register("fetchErikaRuntime") {
+    val abis = erikaAbis
+    val version = erikaVersion
+    val cacheDir = File(gradle.gradleUserHomeDir, "caches/erika/v$version")
+    val outDir = erikaJniDir
+    inputs.property("version", version)
+    inputs.property("abis", abis.toString())
+    outputs.dir(outDir)
+    doLast {
+        fun sha256(f: File): String {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buf = ByteArray(1 shl 20)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+        cacheDir.mkdirs()
+        for ((abi, sha) in abis) {
+            val name = "erika-flutter-android-$abi"
+            val zip = File(cacheDir, "$name.zip")
+            if (!zip.isFile || sha256(zip) != sha) {
+                val url = "https://github.com/AimesSoft/liberika/releases/download/v$version/$name.zip"
+                logger.lifecycle("Downloading liberika $abi from $url")
+                val part = File(cacheDir, "$name.zip.part")
+                java.net.URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                part.renameTo(zip)
+            }
+            val actual = sha256(zip)
+            if (actual != sha) {
+                zip.delete()
+                throw GradleException("liberika $abi checksum mismatch: expected $sha, got $actual")
+            }
+            val dest = outDir.get().dir(abi).asFile.apply { mkdirs() }
+            java.util.zip.ZipFile(zip).use { z ->
+                for (lib in listOf("liberika_capi.so", "libc++_shared.so")) {
+                    val entry = z.getEntry("$name/lib/$lib") ?: z.getEntry("lib/$lib")
+                        ?: throw GradleException("liberika $abi archive has no $lib")
+                    z.getInputStream(entry).use { input -> File(dest, lib).outputStream().use { input.copyTo(it) } }
+                }
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn("fetchErikaRuntime") }
 
 dependencies {
     implementation(libs.hilt.android)

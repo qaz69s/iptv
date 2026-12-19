@@ -24,6 +24,7 @@ import com.streamdeck.player.core.common.ReconnectPolicy
 import com.streamdeck.player.core.common.ReconnectSession
 import com.streamdeck.player.core.datastore.BufferProfile
 import com.streamdeck.player.core.datastore.DecoderMode
+import com.streamdeck.player.core.datastore.PlayerEngine
 import com.streamdeck.player.core.datastore.SettingsRepository
 import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.network.allowingCleartext
@@ -123,7 +124,10 @@ class PlayerController @Inject constructor(
             .readTimeout(PLAYER_READ_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
             .build()
     }
-    private var httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(playerHttp).setUserAgent(HttpDefaults.USER_AGENT)
+    /** The client media requests go through: [playerHttp] plus the listener timing [StartupStage.HEADERS] / [StartupStage.FIRST_BYTE]. */
+    private val mediaHttp: OkHttpClient by lazy { playerHttp.newBuilder().eventListener(StageListener).build() }
+    private val mediaCleartext: OkHttpClient by lazy { mediaHttp.allowingCleartext() }
+    private var httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(mediaHttp).setUserAgent(HttpDefaults.USER_AGENT)
     private var multicastLock: WifiManager.MulticastLock? = null
     private val cleartextClient: OkHttpClient by lazy { playerHttp.allowingCleartext() }
 
@@ -155,6 +159,16 @@ class PlayerController @Inject constructor(
     /** Kinds whose saved choice still waits for the current stream's tracks to load. */
     private val pendingRestore = mutableSetOf<TrackKind>()
 
+    /** Engine chosen in settings; liberika is only used where [useLiberika] allows it. */
+    @Volatile private var engine = PlayerEngine.EXOPLAYER
+
+    /** True while the current source plays on liberika instead of ExoPlayer. */
+    private var liberikaActive = false
+    private var liberikaPaused = false
+
+    /** Streams (by [streamKey]) liberika failed on this session: they play on ExoPlayer from then on. */
+    private val liberikaFailed = HashSet<String>()
+
     private fun trackKey(kind: TrackKind): String? = request?.url?.let { "${kind.name}:$it" }
 
     init {
@@ -173,6 +187,8 @@ class PlayerController @Inject constructor(
                     if (reconnect.policy.maxAttempts != max) reconnect = ReconnectSession(ReconnectPolicy(maxAttempts = max))
                 }
         }
+        scope.launch { settings.settings.map { it.engine }.distinctUntilChanged().collect { engine = it } }
+        LiberikaEngine.listener = ::onLiberikaEvent
         scope.launch {
             network.online.collect { online -> if (online && _state.value is PlaybackState.Reconnecting) retryNow() }
         }
@@ -247,6 +263,13 @@ class PlayerController @Inject constructor(
     }
 
     private val analytics = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) = StartupClock.mark(StartupStage.DECODER)
+
         override fun onDownstreamFormatChanged(
             eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
             mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
@@ -351,7 +374,10 @@ class PlayerController @Inject constructor(
             }
             publish()
         }
-        override fun onRenderedFirstFrame() = StartupClock.setAwaitingFrame(false)
+        override fun onRenderedFirstFrame() {
+            StartupClock.mark(StartupStage.FIRST_FRAME)
+            StartupClock.setAwaitingFrame(false)
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) StartupClock.setAwaitingFrame(false)
             if (isPlaying && !firstFrameMeasured && startClockMs != 0L) {
@@ -412,6 +438,7 @@ class PlayerController @Inject constructor(
     }
 
     private fun publish() {
+        if (liberikaActive) return
         val p = _player.value ?: return
         if (_state.value is PlaybackState.Reconnecting && p.playbackState == Player.STATE_IDLE) return
         _state.value = when {
@@ -425,8 +452,8 @@ class PlayerController @Inject constructor(
     }
 
     /** Marks the moment the user picked a channel, before its URL is resolved, so startup time includes that work. */
-    fun markRequested() {
-        requestedAtMs = android.os.SystemClock.elapsedRealtime()
+    fun markRequested(atMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        requestedAtMs = atMs
     }
 
     fun play(req: StreamRequest) {
@@ -434,7 +461,7 @@ class PlayerController @Inject constructor(
         startClockMs = if (requestedAtMs > 0 && now - requestedAtMs < REQUEST_CLOCK_MAX_MS) requestedAtMs else now
         requestedAtMs = 0L
         firstFrameMeasured = false
-        StartupClock.reset()
+        StartupClock.reset(startClockMs)
         StartupClock.setAwaitingFrame(true)
         streamBitrate = -1
         preconnect(req)
@@ -463,7 +490,7 @@ class PlayerController @Inject constructor(
             req.referrer?.let { put("Referer", it) }
         }
         // Per-channel User-Agent / Referer / headers (spec §8.4).
-        httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) cleartextClient else playerHttp)
+        httpFactory = OkHttpDataSource.Factory(if (req.allowCleartext) mediaCleartext else mediaHttp)
             .setUserAgent(req.userAgent ?: HttpDefaults.USER_AGENT)
             .setDefaultRequestProperties(headers)
         val first = req.startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
@@ -490,6 +517,12 @@ class PlayerController @Inject constructor(
         _current.value = req.copy(url = url)
         _source.value = if (sources.size > 1) SourceInfo(sourceIndex, sources.size) else null
         updateMulticastLock(url)
+        if (useLiberika(req, url)) {
+            openLiberika(req, url)
+            return
+        }
+        stopLiberika()
+        StartupClock.engine("Exo")
         val p = obtainPlayer()
         resetTracks(p)
         mimeFromMemory = url.guessMimeType() == null && hlsMemory.getBoolean(streamKey(url), false)
@@ -592,18 +625,45 @@ class PlayerController @Inject constructor(
 
     /** Lets callers surface failures that happen before a stream can be opened (e.g. catch-up URL errors). */
     fun reportError(error: PlaybackError) {
+        stopLiberika()
         _player.value?.stop()
         _state.value = PlaybackState.Error(error)
     }
-    fun togglePause() { _player.value?.let { it.playWhenReady = !it.playWhenReady } }
-    fun pause() { _player.value?.pause() }
-    fun resume() { _player.value?.play() }
+    fun togglePause() {
+        if (liberikaActive) {
+            if (liberikaPaused) resume() else pause()
+            return
+        }
+        _player.value?.let { it.playWhenReady = !it.playWhenReady }
+    }
+    fun pause() {
+        if (liberikaActive) {
+            liberikaPaused = true
+            LiberikaEngine.pause()
+            _state.value = PlaybackState.Paused
+            return
+        }
+        _player.value?.pause()
+    }
+    fun resume() {
+        if (liberikaActive) {
+            // A live stream paused for a while is reopened at the live edge, as on ExoPlayer.
+            liberikaPaused = false
+            openSource(sourceIndex)
+            return
+        }
+        _player.value?.play()
+    }
 
     /**
      * Resumes after the app was backgrounded: a failed/idle stream is reopened and a live stream jumps back to the
      * live edge (its old position has usually left the playlist window while paused).
      */
     fun resumeAfterBackground() {
+        if (liberikaActive) {
+            if (liberikaPaused || _state.value is PlaybackState.Error) resume()
+            return
+        }
         val p = _player.value ?: return
         when {
             p.playbackState == Player.STATE_IDLE || _state.value is PlaybackState.Error -> retry()
@@ -624,6 +684,7 @@ class PlayerController @Inject constructor(
 
     /** Sets the playback speed (long-press 2×) and returns the previous one so the caller can restore it; null without a player. */
     fun setSpeed(speed: Float): Float? {
+        if (liberikaActive) return null
         val p = _player.value ?: return null
         val previous = p.playbackParameters.speed
         p.setPlaybackSpeed(speed)
@@ -635,6 +696,7 @@ class PlayerController @Inject constructor(
         stallJob?.cancel()
         probeJob?.cancel()
         StartupClock.setAwaitingFrame(false)
+        stopLiberika()
         request = null
         _source.value = null
         _player.value?.stop()
@@ -677,6 +739,7 @@ class PlayerController @Inject constructor(
     }
 
     private fun handleError(e: PlaybackException) {
+        if (liberikaActive) return
         val p = _player.value ?: return
         if (tryForgetHls(e, p)) return
         if (tryHlsFallback(e, p)) return
@@ -708,6 +771,10 @@ class PlayerController @Inject constructor(
 
     private fun retryNow() {
         retryJob?.cancel()
+        if (liberikaActive) {
+            openSource(sourceIndex)
+            return
+        }
         val req = request
         if (req != null && usableSources(req).size > 1) {
             // Start a fresh round from the first mirror (the backed-off reconnect keeps its attempt count).
@@ -718,6 +785,95 @@ class PlayerController @Inject constructor(
         val p = _player.value ?: return
         p.prepare()
         p.playWhenReady = true
+    }
+
+    /** liberika plays live HTTP(S) channels when chosen in settings, unless it already failed on this stream. */
+    private fun useLiberika(req: StreamRequest, url: String): Boolean =
+        engine == PlayerEngine.LIBERIKA &&
+            req.isLive &&
+            req.externalSubtitles.isEmpty() &&
+            (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
+            streamKey(url) !in liberikaFailed &&
+            LiberikaEngine.available
+
+    private fun openLiberika(req: StreamRequest, url: String) {
+        liberikaActive = true
+        liberikaPaused = false
+        StartupClock.engine("liberika")
+        stallJob?.cancel()
+        // ExoPlayer stays built (the screen and services hold it) but idle; liberika draws on its own surface.
+        obtainPlayer().stop()
+        val headers = buildMap {
+            put("User-Agent", req.userAgent ?: HttpDefaults.USER_AGENT)
+            putAll(req.headers)
+            req.referrer?.let { put("Referer", it) }
+        }
+        LiberikaEngine.open(url, headers)
+        _state.value = PlaybackState.Buffering
+        // No picture in time: this stream goes to ExoPlayer (which also handles the channel's other lines).
+        stallJob = scope.launch {
+            delay(LIBERIKA_START_TIMEOUT_MS)
+            if (liberikaActive && !startedPlaying) liberikaFallback("no picture after ${LIBERIKA_START_TIMEOUT_MS}ms")
+        }
+    }
+
+    private fun stopLiberika() {
+        if (!liberikaActive) return
+        liberikaActive = false
+        liberikaPaused = false
+        LiberikaEngine.stop()
+    }
+
+    /** liberika could not play the current stream: remember that and reopen it on ExoPlayer. */
+    private fun liberikaFallback(reason: String) {
+        val url = _current.value?.url ?: return
+        android.util.Log.w("SDLiberika", "falling back to ExoPlayer: $reason")
+        liberikaFailed += streamKey(url)
+        stopLiberika()
+        openSource(sourceIndex)
+    }
+
+    private fun onLiberikaEvent(e: LiberikaEngine.Event) {
+        if (!liberikaActive) return
+        when (e) {
+            LiberikaEngine.Event.Opened -> StartupClock.mark(StartupStage.OPENED)
+            LiberikaEngine.Event.FirstFrame -> {
+                StartupClock.mark(StartupStage.FIRST_FRAME)
+                StartupClock.setAwaitingFrame(false)
+                onLiberikaStarted()
+            }
+            LiberikaEngine.Event.Playing -> if (liberikaPaused) Unit else onLiberikaStarted()
+            is LiberikaEngine.Event.Buffering -> if (startedPlaying && !liberikaPaused) {
+                if (e.buffering) {
+                    StartupClock.stall()
+                    _state.value = PlaybackState.Buffering
+                } else {
+                    _state.value = PlaybackState.Playing
+                }
+            }
+            // A live stream that ends has dropped: open it again.
+            LiberikaEngine.Event.Ended -> openSource(sourceIndex)
+            is LiberikaEngine.Event.Error -> liberikaFallback(e.message)
+        }
+    }
+
+    private fun onLiberikaStarted() {
+        if (!startedPlaying) {
+            reconnect.reset()
+            failedSources = 0
+            stallJob?.cancel()
+            request?.let { r ->
+                val sources = usableSources(r)
+                if (sources.size > 1) _readySource.tryEmit(ReadySource(r.url, sources[sourceIndex.mod(sources.size)], sourceIndex))
+            }
+            startedPlaying = true
+        }
+        StartupClock.setAwaitingFrame(false)
+        if (!firstFrameMeasured && startClockMs != 0L) {
+            firstFrameMeasured = true
+            StartupClock.record(android.os.SystemClock.elapsedRealtime() - startClockMs)
+        }
+        _state.value = PlaybackState.Playing
     }
 
     private fun updateMulticastLock(url: String?) {
@@ -787,6 +943,9 @@ class PlayerController @Inject constructor(
             }
             return reason?.trim()?.take(MAX_ERROR_TEXT)?.ifBlank { null }
         }
+
+        /** liberika gets this long to show a picture before the stream is handed to ExoPlayer. */
+        private const val LIBERIKA_START_TIMEOUT_MS = 8_000L
 
         /** A request marked longer ago than this is stale and not used as the startup clock's origin. */
         private const val REQUEST_CLOCK_MAX_MS = 30_000L
@@ -909,4 +1068,10 @@ internal fun BufferProfile.durations(): BufferDurations = when (this) {
 /** Restricts MediaCodec to software implementations for the “仅软件解码” switch. */
 internal val SoftwareOnlyCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
     MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder).filter { it.softwareOnly }
+}
+
+/** Times the first media response of a channel start (shared by every call; [StartupClock] keeps only the first). */
+internal object StageListener : okhttp3.EventListener() {
+    override fun responseHeadersEnd(call: okhttp3.Call, response: okhttp3.Response) = StartupClock.mark(StartupStage.HEADERS)
+    override fun responseBodyStart(call: okhttp3.Call) = StartupClock.mark(StartupStage.FIRST_BYTE)
 }

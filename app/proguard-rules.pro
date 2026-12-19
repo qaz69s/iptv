@@ -21,3 +21,6 @@
     public static int v(...);
     public static int d(...);
 }
+
+# liberika engine: its native library binds JNI methods to this exact class and method names.
+-keep class dev.aimesoft.erika_flutter.ErikaNative { *; }

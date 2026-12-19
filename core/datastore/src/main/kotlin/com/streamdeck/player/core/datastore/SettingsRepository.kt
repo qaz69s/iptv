@@ -70,6 +70,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         accentIndex = this[K.accent] ?: 0,
         fontScale = this[K.fontScale] ?: 1f,
         decoder = this[K.decoder].toEnum(DecoderMode.HARDWARE_PREFERRED),
+        engine = this[K.engine].toEnum(PlayerEngine.EXOPLAYER),
         buffer = this[K.buffer].toEnum(BufferProfile.BALANCED),
         aspect = this[K.aspect].toEnum(AspectMode.FIT),
         autoResume = this[K.autoResume] ?: false,
@@ -98,6 +99,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         this[K.accent] = s.accentIndex
         this[K.fontScale] = s.fontScale.coerceIn(0.8f, 1.6f)
         this[K.decoder] = s.decoder.name
+        this[K.engine] = s.engine.name
         this[K.buffer] = s.buffer.name
         this[K.aspect] = s.aspect.name
         this[K.autoResume] = s.autoResume
@@ -128,6 +130,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         val accent = intPreferencesKey("accent")
         val fontScale = floatPreferencesKey("font_scale")
         val decoder = stringPreferencesKey("decoder")
+        val engine = stringPreferencesKey("engine")
         val buffer = stringPreferencesKey("buffer")
         val aspect = stringPreferencesKey("aspect")
         val autoResume = booleanPreferencesKey("auto_resume")

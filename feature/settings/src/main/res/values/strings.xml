@@ -118,4 +118,7 @@
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
     <string name="invert_zap_keys">Invert channel keys</string>
     <string name="invert_zap_keys_hint">▲ / CH+ goes to the next channel instead of the previous one</string>
+    <string name="engine">Playback engine</string>
+    <string name="engine_exo">ExoPlayer</string>
+    <string name="engine_liberika">liberika (Rust, beta)</string>
 </resources>

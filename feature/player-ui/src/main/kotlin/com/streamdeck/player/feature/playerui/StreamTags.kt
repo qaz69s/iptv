@@ -98,7 +98,12 @@ fun rememberStreamTags(player: Player?): StreamTags {
         audio = audio?.let(::audioLabel),
         bitrate = (measured ?: declared.takeIf { it > 0 })?.let(::formatBitrate),
         startup = startup?.takeIf { it.lastMs != null }?.let {
-            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d) · 卡%d", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count, it.stalls)
+            // Where the time went: each stage of the last start (头 headers, 字 first byte, 开 opened, 解 decoder, 帧 first frame).
+            val split = it.stages.entries.sortedBy { e -> e.value }
+                .joinToString(" ") { e -> String.format(Locale.US, "%s%.2f", e.key.short, e.value / 1000.0) }
+            String.format(Locale.US, "⏱ %.2fs · med %.2fs (%d) · 卡%d", it.lastMs!! / 1000.0, (it.medianMs ?: 0L) / 1000.0, it.count, it.stalls) +
+                (if (split.isNotEmpty()) " · $split" else "") +
+                (it.engine?.let { e -> " · $e" } ?: "")
         },
     )
 }

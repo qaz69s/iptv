@@ -61,6 +61,8 @@ android {
     buildFeatures { compose = true }
     testOptions { unitTests.all { it.useJUnitPlatform() } }
     androidResources { generateLocaleConfig = true }
+    // liberika and other native dependencies may each ship the NDK C++ runtime.
+    packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
 }
 
 kotlin { jvmToolchain(17) }

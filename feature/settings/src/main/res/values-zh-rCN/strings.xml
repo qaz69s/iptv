@@ -118,4 +118,7 @@
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
     <string name="invert_zap_keys">反转换台方向</string>
     <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
+    <string name="engine">播放内核</string>
+    <string name="engine_exo">ExoPlayer</string>
+    <string name="engine_liberika">liberika（Rust，测试版）</string>
 </resources>
