@@ -1,3 +1,7 @@
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -38,7 +42,7 @@ tasks.register("fetchErikaRuntime") {
     outputs.dir(outDir)
     doLast {
         fun sha256(f: File): String {
-            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val md = MessageDigest.getInstance("SHA-256")
             f.inputStream().use { input ->
                 val buf = ByteArray(1 shl 20)
                 while (true) {
@@ -57,7 +61,7 @@ tasks.register("fetchErikaRuntime") {
                 val url = "https://github.com/AimesSoft/liberika/releases/download/v$version/$name.zip"
                 logger.lifecycle("Downloading liberika $abi from $url")
                 val part = File(cacheDir, "$name.zip.part")
-                java.net.URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
                 part.renameTo(zip)
             }
             val actual = sha256(zip)
@@ -66,7 +70,7 @@ tasks.register("fetchErikaRuntime") {
                 throw GradleException("liberika $abi checksum mismatch: expected $sha, got $actual")
             }
             val dest = outDir.get().dir(abi).asFile.apply { mkdirs() }
-            java.util.zip.ZipFile(zip).use { z ->
+            ZipFile(zip).use { z ->
                 for (lib in listOf("liberika_capi.so", "libc++_shared.so")) {
                     val entry = z.getEntry("$name/lib/$lib") ?: z.getEntry("lib/$lib")
                         ?: throw GradleException("liberika $abi archive has no $lib")
