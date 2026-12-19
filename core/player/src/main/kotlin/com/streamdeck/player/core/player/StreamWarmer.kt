@@ -40,7 +40,10 @@ data class WarmTarget(
 @Singleton
 class StreamWarmer @Inject constructor(okHttp: OkHttpClient) {
     private val client: OkHttpClient by lazy {
+        // Same DNS as the player's client: OkHttp only reuses a pooled connection for an equal Address, and the
+        // Address includes the Dns, so warm-up sockets opened with the default resolver were never used by the player.
         okHttp.newBuilder()
+            .dns(Ipv4FirstDns)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)

@@ -280,8 +280,9 @@ class PlayerViewModel @Inject constructor(
 
     val supportsCatchup: Boolean get() = _channel.value?.let(resolver::supportsCatchup) ?: false
 
-    private suspend fun playLive(c: ChannelEntity) {
-        controller.markRequested()
+    /** Plays [c] live; [requestedAt] (elapsedRealtime) is when the user asked for it, e.g. the remote key press. */
+    private suspend fun playLive(c: ChannelEntity, requestedAt: Long? = null) {
+        if (requestedAt != null) controller.markRequested(requestedAt) else controller.markRequested()
         // The chosen channel gets the bandwidth; neighbours are warmed once it plays.
         warmer.cancel()
         scheduleNeighbourWarmUp(c)
@@ -412,11 +413,18 @@ class PlayerViewModel @Inject constructor(
     private var zapJob: Job? = null
     private var zapSeq = 0
 
+    private var lastZapAt = 0L
+
     /**
-     * Remote ▲▼ / CH± zapping: each press moves the preview one channel ([forward] = next) and the stream is only
-     * opened [ZAP_COMMIT_MS] after the last press, so a quick run of presses never starts a stream per channel.
+     * Remote ▲▼ / CH± zapping, [forward] = next channel. 按下即连: the first press of a run opens its channel at once,
+     * timed from the key press. Presses following within [ZAP_RUN_GAP_MS] are a run: each moves the preview and warms
+     * the line it points at, and only the channel the run stops on is opened, [ZAP_COMMIT_MS] after the last press, so
+     * a quick run never starts a stream per channel.
      */
     fun zap(forward: Boolean) {
+        val pressedAt = android.os.SystemClock.elapsedRealtime()
+        val firstOfRun = pressedAt - lastZapAt > ZAP_RUN_GAP_MS
+        lastZapAt = pressedAt
         val seq = ++zapSeq
         val from = _zapPreview.value?.channel ?: _channel.value ?: return
         zapJob?.cancel()
@@ -425,15 +433,24 @@ class PlayerViewModel @Inject constructor(
             val target = (if (forward) channels.next(from, unlocked) else channels.previous(from, unlocked)) ?: return@launch
             if (seq != zapSeq) return@launch
             _zapPreview.value = ZapPreview(target, null)
-            // Start warming the channel the zap points at while the banner shows; the next press cancels it.
+            // Now-playing title for the banner, looked up alongside: the guide must not delay the switch.
+            launch {
+                val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
+                if (seq == zapSeq && now != null && _zapPreview.value?.channel?.id == target.id) _zapPreview.value = ZapPreview(target, now)
+            }
+            val switch = target.id != _channel.value?.id || _catchup.value != null
+            if (firstOfRun) {
+                if (switch) playLive(target, pressedAt)
+                delay(ZAP_COMMIT_MS)
+                if (seq == zapSeq) _zapPreview.value = null
+                return@launch
+            }
+            // Start warming the channel the run points at while the banner shows; the next press cancels it.
             warmTarget(target)?.let { warmer.warm(listOf(it)) }
-            // Now-playing title for the banner; a missing guide just leaves it out.
-            val now = runCatching { epg.nowNext(target.playlistId, target.uniqueKey).first().now?.title }.getOrNull()
-            if (seq == zapSeq && now != null) _zapPreview.value = ZapPreview(target, now)
             delay(ZAP_COMMIT_MS)
             if (seq != zapSeq) return@launch
             _zapPreview.value = null
-            if (target.id != _channel.value?.id || _catchup.value != null) playLive(target)
+            if (switch) playLive(target, pressedAt)
         }
     }
 
@@ -618,6 +635,9 @@ class PlayerViewModel @Inject constructor(
 
         /** Quiet time after the last ▲▼ before the zapped-to channel actually starts. */
         const val ZAP_COMMIT_MS = 300L
+
+        /** A press this soon after the previous one continues a zap run instead of opening its channel at once. */
+        const val ZAP_RUN_GAP_MS = 600L
 
         /** How long a channel plays before its neighbours are warmed. */
         private const val NEIGHBOUR_WARM_DELAY_MS = 4_000L
