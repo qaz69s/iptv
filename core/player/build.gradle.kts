@@ -12,7 +12,6 @@ plugins {
 val erikaVersion = "0.3.9"
 val erikaAbis = mapOf(
     "arm64-v8a" to "2b4b2f7af21a3a11ddf54cc83656a0333edd83d0e4add9ab04d9d7f62c7875e1",
-    "armeabi-v7a" to "da7697fb440d9947069f4c1ee69c821ecd55397ae0612c90e3376c7f02a7ae36",
 )
 val erikaJniDir = layout.buildDirectory.dir("generated/erika/jniLibs")
 
@@ -31,12 +30,14 @@ android {
 kotlin { jvmToolchain(17) }
 
 // liberika engine (https://github.com/AimesSoft/liberika, MPL-2.0): the upstream Android prebuilt is downloaded once
-// into the Gradle cache, checked against its published SHA-256, and its two libraries packaged for the arm ABIs.
+// into the Gradle cache, checked against its published SHA-256, stripped of debug symbols when an NDK is installed,
+// and packaged for arm64 only (it is ~20 MB per ABI; 32-bit boxes keep ExoPlayer).
 tasks.register("fetchErikaRuntime") {
     val abis = erikaAbis
     val version = erikaVersion
     val cacheDir = File(gradle.gradleUserHomeDir, "caches/erika/v$version")
     val outDir = erikaJniDir
+    val sdkDir = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     inputs.property("version", version)
     inputs.property("abis", abis.toString())
     outputs.dir(outDir)
@@ -75,6 +76,18 @@ tasks.register("fetchErikaRuntime") {
                     val entry = z.getEntry("$name/lib/$lib") ?: z.getEntry("lib/$lib")
                         ?: throw GradleException("liberika $abi archive has no $lib")
                     z.getInputStream(entry).use { input -> File(dest, lib).outputStream().use { input.copyTo(it) } }
+                }
+            }
+            // The upstream build keeps its symbol tables (~6 MB); AGP only strips when it finds an NDK of its version.
+            val strip = sdkDir?.let { File(it, "ndk").listFiles() }?.sortedDescending()
+                ?.flatMap { ndk -> File(ndk, "toolchains/llvm/prebuilt").listFiles()?.toList().orEmpty() }
+                ?.map { File(it, "bin/llvm-strip") }?.firstOrNull { it.canExecute() }
+            if (strip == null) {
+                logger.warn("liberika: no NDK llvm-strip found, packaging the libraries unstripped")
+            } else {
+                for (lib in listOf("liberika_capi.so", "libc++_shared.so")) {
+                    val p = ProcessBuilder(strip.path, "--strip-unneeded", File(dest, lib).path).inheritIO().start()
+                    if (p.waitFor() != 0) logger.warn("liberika: stripping $lib failed")
                 }
             }
         }

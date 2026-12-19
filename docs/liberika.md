@@ -3,8 +3,8 @@
 Settings → 播放内核 → liberika switches live HTTP(S) channels to [liberika](https://github.com/AimesSoft/liberika),
 a Rust playback engine (FFmpeg demuxing, MediaCodec decoding, wgpu rendering, AAudio output).
 
-- Used for live HTTP(S) channels on Android 8+ arm devices (arm64-v8a, armeabi-v7a). Everything else
-  (catch-up, VOD, UDP/RTP/RTSP, x86, Android 7 and older) stays on ExoPlayer.
+- Used for live HTTP(S) channels on Android 8+ arm64 devices. Everything else
+  (catch-up, VOD, UDP/RTP/RTSP, 32-bit arm, x86, Android 7 and older) stays on ExoPlayer.
 - If liberika reports an error, or shows no picture within 8 s, that stream is reopened on ExoPlayer and stays there
   for the rest of the session.
 - While liberika plays, ExoPlayer-only features are unavailable: track menus, speed, the media notification and
