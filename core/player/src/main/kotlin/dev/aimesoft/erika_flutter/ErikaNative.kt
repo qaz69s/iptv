@@ -1,3 +1,5 @@
+@file:Suppress("PackageNaming", "ktlint:standard:package-name")
+
 package dev.aimesoft.erika_flutter
 
 import android.view.Surface

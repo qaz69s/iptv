@@ -55,6 +55,8 @@ internal data class PlayerConfig(
  * with [PlaybackService] for background audio. Hardware decoders are preferred, with FFmpeg as automatic fallback;
  * “software only” mode restricts MediaCodec to software codecs and prefers the FFmpeg extension.
  */
+// The ExoPlayer and liberika paths share the request / failover state, so they stay in one class.
+@Suppress("LargeClass")
 @Singleton
 class PlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -124,6 +126,7 @@ class PlayerController @Inject constructor(
             .readTimeout(PLAYER_READ_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
             .build()
     }
+
     /** The client media requests go through: [playerHttp] plus the listener timing [StartupStage.HEADERS] / [StartupStage.FIRST_BYTE]. */
     private val mediaHttp: OkHttpClient by lazy { playerHttp.newBuilder().eventListener(StageListener).build() }
     private val mediaCleartext: OkHttpClient by lazy { mediaHttp.allowingCleartext() }
