@@ -425,8 +425,8 @@ class PlayerController @Inject constructor(
     }
 
     /** Marks the moment the user picked a channel, before its URL is resolved, so startup time includes that work. */
-    fun markRequested() {
-        requestedAtMs = android.os.SystemClock.elapsedRealtime()
+    fun markRequested(atMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        requestedAtMs = atMs
     }
 
     fun play(req: StreamRequest) {
