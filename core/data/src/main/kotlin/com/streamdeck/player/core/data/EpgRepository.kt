@@ -34,7 +34,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -235,11 +238,7 @@ class EpgRepository @Inject constructor(
         val raw: InputStream = if (url.startsWith("content://") || url.startsWith("file://")) {
             ctx.contentResolver.openInputStream(Uri.parse(url)) ?: throw ImportException("cannot open file")
         } else {
-            val req = Request.Builder().url(url).header("User-Agent", p.userAgent ?: HttpDefaults.USER_AGENT)
-                .cleartextTag(p.allowCleartext).build()
-            val resp = http.newCall(req).execute()
-            if (!resp.isSuccessful) { resp.close(); throw ImportException("HTTP ${resp.code}") }
-            resp.body?.byteStream() ?: throw ImportException("empty body")
+            FileInputStream(download(p, url))
         }
         // .xml.gz is usually served without Content-Encoding, so sniff the gzip magic bytes.
         val buffered = BufferedInputStream(raw, BUFFER)
@@ -250,6 +249,45 @@ class EpgRepository @Inject constructor(
         return if (b1 == 0x1f && b2 == 0x8b) BufferedInputStream(GZIPInputStream(buffered, BUFFER), BUFFER) else buffered
     }
 
+    /**
+     * Fetches [url] into a per-URL file under cacheDir/epg and returns it. Revalidates with ETag / Last-Modified, so an
+     * unchanged guide costs a 304 instead of the whole file, and playlists that share one guide download it once.
+     */
+    private fun download(p: PlaylistEntity, url: String): File {
+        val key = sha1(url)
+        synchronized(downloadLocks.getOrPut(key) { Any() }) {
+            val dir = File(ctx.cacheDir, "epg").apply { mkdirs() }
+            val body = File(dir, "$key.bin")
+            val meta = File(dir, "$key.meta")
+            val cached = body.isFile && body.length() > 0 && meta.isFile
+            val (etag, modified) = if (cached) meta.readLines().let { it.getOrNull(0).orEmpty() to it.getOrNull(1).orEmpty() } else "" to ""
+            val req = Request.Builder().url(url).header("User-Agent", p.userAgent ?: HttpDefaults.USER_AGENT)
+                .apply {
+                    if (etag.isNotEmpty()) header("If-None-Match", etag)
+                    if (modified.isNotEmpty()) header("If-Modified-Since", modified)
+                }
+                .cleartextTag(p.allowCleartext).build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 304 && cached) return body
+                if (!resp.isSuccessful) throw ImportException("HTTP ${resp.code}")
+                val src = resp.body ?: throw ImportException("empty body")
+                val tmp = File(dir, "$key.tmp")
+                try {
+                    tmp.outputStream().use { out -> src.byteStream().copyTo(out, BUFFER) }
+                    meta.delete()
+                    if (!tmp.renameTo(body)) { body.delete(); if (!tmp.renameTo(body)) throw ImportException("cache write failed") }
+                    meta.writeText(resp.header("ETag").orEmpty() + "\n" + resp.header("Last-Modified").orEmpty() + "\n")
+                } finally {
+                    tmp.delete()
+                }
+            }
+            return body
+        }
+    }
+
+    private fun sha1(s: String): String =
+        MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
     companion object {
         const val NO_EPG = "NO_EPG"
         const val EPG_IS_PLAYLIST = "EPG_IS_PLAYLIST"
@@ -259,6 +297,7 @@ class EpgRepository @Inject constructor(
         private const val NAME_SEP = "\u001F"
         private const val BATCH = 1000
         private const val BUFFER = 64 * 1024
+        private val downloadLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
         private const val TICK_MS = 60_000L
         const val HOUR_MS = 3_600_000L
         const val DAY_MS = 24 * HOUR_MS
