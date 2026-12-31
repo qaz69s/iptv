@@ -15,6 +15,7 @@ import com.streamdeck.player.core.data.Program
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ChannelGroupEntity
 import com.streamdeck.player.core.database.ChannelListItem
+import com.streamdeck.player.core.datastore.AiLiveSettings
 import com.streamdeck.player.core.datastore.AppSettings
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SettingsRepository
@@ -529,6 +530,15 @@ class PlayerViewModel @Inject constructor(
     fun setAspect(mode: AspectMode) { _aspect.value = mode }
 
     fun setSubtitleStyle(style: SubtitleStyle) { viewModelScope.launch { settingsRepo.update { it.copy(subtitle = style) } } }
+
+    /** AI live translation (subtitles / dubbing) state, owned by the app-scoped player. */
+    val aiStatus: StateFlow<com.streamdeck.player.core.player.ai.AiLiveStatus> get() = controller.liveTranslator.status
+    val aiCaptions: StateFlow<com.streamdeck.player.core.player.ai.LiveCaptions> get() = controller.liveTranslator.captions
+    val hasGeminiKey: StateFlow<Boolean> = settingsRepo.hasGeminiKey.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun updateAi(transform: (AiLiveSettings) -> AiLiveSettings) {
+        viewModelScope.launch { settingsRepo.update { it.copy(aiLive = transform(it.aiLive)) } }
+    }
 
     fun addSubtitle(uri: String, name: String) {
         controller.addExternalSubtitle(ExternalSubtitle(uri, SubtitleMime.forName(name), name))

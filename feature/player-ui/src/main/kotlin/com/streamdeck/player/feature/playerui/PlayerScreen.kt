@@ -459,6 +459,8 @@ fun PlayerScreen(
                     page = true, player, aspectOverride ?: settings.aspect, settings.subtitle,
                     Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
                 )
+                // AI bilingual subtitles sit on the picture, under the controls.
+                AiLiveCaptions(vm, compact = inPip)
                 if (!inPip) {
                     // The controls fade out while the video is dragged down to leave full screen.
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
@@ -549,6 +551,8 @@ fun PlayerScreen(
             }
         }
         sheet?.let { start ->
+            val aiStatus by vm.aiStatus.collectAsStateWithLifecycle()
+            val hasKey by vm.hasGeminiKey.collectAsStateWithLifecycle()
             PlayerSettingsSheet(
                 start = start,
                 player = player,
@@ -562,6 +566,10 @@ fun PlayerScreen(
                 onSleep = { minutes -> if (minutes == null) vm.sleep.cancel() else vm.sleep.start(minutes) },
                 onDismiss = { sheet = null },
                 requestFocus = tv,
+                ai = settings.aiLive,
+                aiHasKey = hasKey,
+                aiStatus = aiStatus,
+                onAi = vm::updateAi,
             )
         }
     }

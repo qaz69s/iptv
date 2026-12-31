@@ -211,6 +211,7 @@ internal fun PhonePlayerPortrait(
             ) {
                 // Transparent: the shared video view is laid out here (following the drag / transition transforms).
                 VideoSlot(page = true, player, aspect, subtitleStyle)
+                AiLiveCaptions(vm, compact = true)
                 val connecting = rememberConnecting(player)
                 ConnectingPoster(channel, compact = true, visible = connecting)
                 VideoControls(

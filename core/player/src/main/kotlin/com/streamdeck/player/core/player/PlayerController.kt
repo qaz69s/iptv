@@ -27,6 +27,8 @@ import com.streamdeck.player.core.datastore.DecoderMode
 import com.streamdeck.player.core.datastore.SettingsRepository
 import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.network.allowingCleartext
+import com.streamdeck.player.core.player.ai.LiveTranslator
+import com.streamdeck.player.core.player.ai.TappedRenderersFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +62,8 @@ class PlayerController @Inject constructor(
     private val okHttp: OkHttpClient,
     settings: SettingsRepository,
     private val network: NetworkMonitor,
+    /** AI real-time subtitles / dubbing; idle unless switched on in settings. */
+    val liveTranslator: LiveTranslator,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -75,6 +79,11 @@ class PlayerController @Inject constructor(
 
     /** The stream being played, its [StreamRequest.url] being the source (CDN mirror) currently in use. */
     val current: StateFlow<StreamRequest?> = _current.asStateFlow()
+
+    private val _primary = MutableStateFlow<String?>(null)
+
+    /** Primary URL of the stream being played (stays the same across mirror switches); null when stopped. */
+    val primaryUrl: StateFlow<String?> = _primary.asStateFlow()
 
     private val _source = MutableStateFlow<SourceInfo?>(null)
 
@@ -176,6 +185,7 @@ class PlayerController @Inject constructor(
         scope.launch {
             network.online.collect { online -> if (online && _state.value is PlaybackState.Reconnecting) retryNow() }
         }
+        liveTranslator.attach(playerFlow, state, primaryUrl)
     }
 
     /** Returns the player, (re)building it if settings that require a new instance have changed. */
@@ -193,7 +203,8 @@ class PlayerController @Inject constructor(
     }
 
     private fun build(cfg: PlayerConfig): ExoPlayer {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true).apply {
+        // Same as DefaultRenderersFactory, plus a pass-through audio tap that feeds AI live translation when it is on.
+        val renderers = TappedRenderersFactory(context, liveTranslator.tap).setEnableDecoderFallback(true).apply {
             if (cfg.decoder == DecoderMode.SOFTWARE_ONLY) {
                 setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 setMediaCodecSelector(SoftwareOnlyCodecSelector)
@@ -443,6 +454,7 @@ class PlayerController @Inject constructor(
         reconnect.reset()
         _source.value = null
         request = req
+        _primary.value = req.url
         failedSources = 0
         stutterSwitches = 0
         if (!allowMetered && network.isMetered()) {
@@ -636,6 +648,7 @@ class PlayerController @Inject constructor(
         probeJob?.cancel()
         StartupClock.setAwaitingFrame(false)
         request = null
+        _primary.value = null
         _source.value = null
         _player.value?.stop()
         _player.value?.clearMediaItems()

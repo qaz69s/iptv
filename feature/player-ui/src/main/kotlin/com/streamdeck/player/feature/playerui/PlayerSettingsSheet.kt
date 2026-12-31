@@ -71,6 +71,9 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -108,9 +111,14 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import com.streamdeck.player.core.datastore.AiCaptionPosition
+import com.streamdeck.player.core.datastore.AiLiveSettings
+import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
+import com.streamdeck.player.core.designsystem.SdSwitch
 import com.streamdeck.player.core.designsystem.SdTheme
+import com.streamdeck.player.core.player.ai.AiLiveStatus
 import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.player.TrackKind
 import com.streamdeck.player.core.player.TrackMenu
@@ -127,6 +135,7 @@ enum class SheetPage(val parent: SheetPage?) {
     SUB_STYLE(SUBTITLES),
     ASPECT(MORE),
     SLEEP(MORE),
+    AI_LIVE(MAIN),
 }
 
 private val SHEET_SUB_SCALES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -158,6 +167,10 @@ fun PlayerSettingsSheet(
     onDismiss: () -> Unit,
     /** TV: move D-pad focus into the sheet (first row of each page). */
     requestFocus: Boolean = false,
+    ai: AiLiveSettings = AiLiveSettings(),
+    aiHasKey: Boolean = false,
+    aiStatus: AiLiveStatus = AiLiveStatus.Off,
+    onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit = {},
 ) {
     val p = SdTheme.palette
     val ctx = LocalContext.current
@@ -295,7 +308,7 @@ fun PlayerSettingsSheet(
                                 when (current) {
                                     SheetPage.MAIN -> {
                                         PageHeader(stringResource(R.string.player_settings), null)
-                                        Group { MainPage(menus, videoLabel, aspect, sleepLeftMs, go) }
+                                        Group { MainPage(menus, videoLabel, aspect, sleepLeftMs, ai, go) }
                                     }
                                     SheetPage.QUALITY -> TrackPage(menus[TrackKind.VIDEO], player, stringResource(R.string.quality_short), videoLabel, back)
                                     SheetPage.AUDIO -> TrackPage(menus[TrackKind.AUDIO], player, stringResource(R.string.audio_track), null, back)
@@ -321,6 +334,7 @@ fun PlayerSettingsSheet(
                                     }
                                     SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
                                     SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
+                                    SheetPage.AI_LIVE -> AiLivePage(ai, aiHasKey, aiStatus, onAi, back)
                                 }
                             }
                         }
@@ -332,7 +346,7 @@ fun PlayerSettingsSheet(
 }
 
 @Composable
-private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspect: AspectMode, sleepLeftMs: Long?, go: (SheetPage) -> Unit) {
+private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspect: AspectMode, sleepLeftMs: Long?, ai: AiLiveSettings, go: (SheetPage) -> Unit) {
     val auto = stringResource(R.string.track_auto)
     val video = menus[TrackKind.VIDEO]
     val quality = when {
@@ -348,6 +362,7 @@ private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspe
     SheetRow(Icons.Default.Tune, stringResource(R.string.quality_short), quality, chevron = true, first = true) { go(SheetPage.QUALITY) }
     SheetRow(Icons.Default.GraphicEq, stringResource(R.string.audio_track), audio, chevron = true) { go(SheetPage.AUDIO) }
     SheetRow(Icons.Default.ClosedCaption, stringResource(R.string.subtitles), subs, chevron = true) { go(SheetPage.SUBTITLES) }
+    SheetRow(Icons.Default.Translate, stringResource(R.string.ai_live), aiSummary(ai), chevron = true) { go(SheetPage.AI_LIVE) }
     val more = listOf(stringResource(aspect.labelRes()), sleepLeftMs?.let { formatDuration(it) }).filterNotNull().joinToString(" · ")
     SheetRow(Icons.Default.MoreHoriz, stringResource(R.string.sheet_more), more, chevron = true) { go(SheetPage.MORE) }
 }
@@ -415,6 +430,95 @@ private fun SleepPage(sleepLeftMs: Long?, back: () -> Unit, onSleep: (Int?) -> U
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
             )
         }
+    }
+}
+
+@Composable
+private fun aiSummary(ai: AiLiveSettings): String = when {
+    ai.subtitles && ai.dubbing -> stringResource(R.string.ai_both)
+    ai.subtitles -> stringResource(R.string.ai_subtitles)
+    ai.dubbing -> stringResource(R.string.ai_dubbing)
+    else -> stringResource(R.string.subtitles_off)
+}
+
+/** AI real-time subtitles / dubbing: switches, language, voice, ducking and subtitle look. Changes apply at once. */
+@Composable
+private fun AiLivePage(
+    ai: AiLiveSettings,
+    hasKey: Boolean,
+    status: AiLiveStatus,
+    onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit,
+    back: () -> Unit,
+) {
+    val p = SdTheme.palette
+    PageHeader(stringResource(R.string.ai_live), back)
+    Group {
+        ToggleRow(Icons.Default.Subtitles, stringResource(R.string.ai_subtitles), ai.subtitles) { onAi { it.copy(subtitles = !it.subtitles) } }
+        ToggleRow(Icons.Default.RecordVoiceOver, stringResource(R.string.ai_dubbing), ai.dubbing) { onAi { it.copy(dubbing = !it.dubbing) } }
+    }
+    val note = when {
+        !hasKey -> stringResource(R.string.ai_need_key)
+        ai.active -> statusText(status)
+        else -> stringResource(R.string.ai_privacy_note)
+    }
+    if (note != null) {
+        Text(
+            note, color = if (status is AiLiveStatus.Error || !hasKey) p.hueRed else p.textTertiary, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN + 6.dp, vertical = 4.dp),
+        )
+    }
+    SectionLabel(stringResource(R.string.ai_target))
+    val targets = AiTargetLanguage.entries
+    Segmented(targets.map { stringResource(it.labelRes()) }, targets.indexOf(ai.target)) { i -> onAi { it.copy(target = targets[i]) } }
+    SectionLabel(stringResource(R.string.ai_voice))
+    val voices = AiLiveSettings.VOICES
+    Segmented(
+        voices.map { if (it == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else it },
+        voices.indexOf(ai.voice),
+    ) { i -> onAi { it.copy(voice = voices[i]) } }
+    SectionLabel(stringResource(R.string.ai_duck))
+    val ducks = AiLiveSettings.DUCK_LEVELS
+    Segmented(ducks.map { "$it%" }, ducks.indexOf(ai.duckPercent)) { i -> onAi { it.copy(duckPercent = ducks[i]) } }
+    SectionLabel(stringResource(R.string.ai_position))
+    val positions = AiCaptionPosition.entries
+    Segmented(
+        positions.map { stringResource(if (it == AiCaptionPosition.TOP) R.string.ai_pos_top else R.string.ai_pos_bottom) },
+        positions.indexOf(ai.position),
+    ) { i -> onAi { it.copy(position = positions[i]) } }
+    SectionLabel(stringResource(R.string.ai_text_size))
+    val scales = AiLiveSettings.TEXT_SCALES
+    Segmented(scales.map { "${(it * 100).toInt()}%" }, scales.indexOf(ai.textScale)) { i -> onAi { it.copy(textScale = scales[i]) } }
+    Group {
+        ToggleRow(null, stringResource(R.string.ai_show_original), ai.showOriginal) { onAi { it.copy(showOriginal = !it.showOriginal) } }
+    }
+}
+
+internal fun AiTargetLanguage.labelRes(): Int = when (this) {
+    AiTargetLanguage.MANDARIN -> R.string.ai_target_mandarin
+    AiTargetLanguage.CANTONESE -> R.string.ai_target_cantonese
+}
+
+/** Row with a switch on the right; the whole row toggles. */
+@Composable
+private fun ToggleRow(icon: ImageVector?, title: String, checked: Boolean, onClick: () -> Unit) {
+    val p = SdTheme.palette
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp))
+            .sheetClickable(onClick).heightIn(min = ROW_HEIGHT).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(
+                Modifier.size(34.dp).background(p.accent.copy(alpha = 0.14f), iconPlateShape(34.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = p.accent, modifier = Modifier.size(19.dp)) }
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(
+            title, color = p.textPrimary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        SdSwitch(checked)
     }
 }
 

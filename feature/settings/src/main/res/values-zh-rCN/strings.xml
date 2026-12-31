@@ -118,4 +118,37 @@
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
     <string name="invert_zap_keys">反转换台方向</string>
     <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
+    <!-- AI 实时翻译（Gemini Live） -->
+    <string name="ai_subtitles">AI 双语字幕</string>
+    <string name="ai_dubbing">AI 中文配音</string>
+    <string name="ai_target">翻译为</string>
+    <string name="ai_target_mandarin">普通话</string>
+    <string name="ai_target_cantonese">粤语</string>
+    <string name="ai_voice">配音音色</string>
+    <string name="ai_voice_original">跟随原声</string>
+    <string name="ai_duck">配音时原声音量</string>
+    <string name="ai_err_no_key">未填写 Gemini API 密钥</string>
+    <string name="ai_err_invalid_key">Gemini API 密钥无效</string>
+    <string name="ai_err_model">模型不可用</string>
+    <string name="ai_err_quota">已达配额或频率上限，稍后重试</string>
+    <string name="ai_err_offline">网络不可用</string>
+    <string name="ai_err_network">无法连接 Gemini</string>
+    <string name="ai_err_server">Gemini 服务出错</string>
+    <string name="ai_err_no_audio">取不到可翻译的声音（可能是音频直通输出或无音轨）</string>
+    <string name="sec_ai">AI 实时翻译</string>
+    <string name="ai_key">Gemini API 密钥</string>
+    <string name="ai_key_none">未设置</string>
+    <string name="ai_key_hint">在 Google AI Studio（aistudio.google.com）点「Get API key」即可免费获取；密钥加密保存在本机。</string>
+    <string name="ai_key_input">粘贴密钥（AIza… 或 AQ.…）</string>
+    <string name="ai_key_bad_format">这不像 Gemini API 密钥（应以 AIza 或 AQ. 开头）</string>
+    <string name="ai_key_clear">清除密钥</string>
+    <string name="ai_save">保存</string>
+    <string name="ai_model">模型</string>
+    <string name="ai_model_custom">模型名称</string>
+    <string name="ai_model_hint">默认 gemini-4-live-translate，也可手动填写其他 Live Translate 模型。</string>
+    <string name="ai_test">测试连接</string>
+    <string name="ai_testing">正在测试…</string>
+    <string name="ai_test_ok">已连接 %1$s，用时 %2$d 毫秒</string>
+    <string name="ai_test_failed">连接失败：%1$s</string>
+    <string name="ai_hint">实时翻译正在观看节目的声音（Gemini Live）。仅在开关打开且正在播放时把声音发送给 Google。</string>
 </resources>

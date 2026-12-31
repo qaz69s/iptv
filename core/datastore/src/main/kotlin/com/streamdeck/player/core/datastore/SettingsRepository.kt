@@ -12,11 +12,14 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -25,7 +28,11 @@ private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
     this?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
 
 @Singleton
-class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
+class SettingsRepository @Inject constructor(
+    @ApplicationContext ctx: Context,
+    /** Provider: the Keystore is only opened when the AI key is actually read or written. */
+    private val cipher: Provider<CredentialCipher>,
+) {
     private val store = ctx.settingsStore
 
     val settings: Flow<AppSettings> = store.data.map { it.toSettings() }.distinctUntilChanged()
@@ -56,6 +63,27 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         store.edit { if (value == null) it.remove(lineKey(playlistId, uniqueKey)) else it[lineKey(playlistId, uniqueKey)] = value }
     }
     private fun lineKey(playlistId: Long, uniqueKey: String) = stringPreferencesKey("line:$playlistId:$uniqueKey")
+
+    /** True when a Gemini API key is saved (the key itself is only read where it is used). */
+    val hasGeminiKey: Flow<Boolean> = store.data.map { it[K.geminiKey] != null }.distinctUntilChanged()
+
+    /** Changes whenever the saved key changes (a hash of the encrypted blob; 0 = none), so users of the key can reload it. */
+    val geminiKeyStamp: Flow<Int> = store.data.map { it[K.geminiKey]?.hashCode() ?: 0 }.distinctUntilChanged()
+
+    /**
+     * The Gemini API key for AI live translation, decrypted with the Keystore key; null when none is saved or the
+     * Keystore key was invalidated. Never log or display the result.
+     */
+    suspend fun geminiKey(): String? = withContext(Dispatchers.IO) {
+        store.data.first()[K.geminiKey]?.let { cipher.get().decrypt(it) }?.takeIf { it.isNotBlank() }
+    }
+
+    /** Saves the key encrypted (AES-GCM, Android Keystore); blank removes it. */
+    suspend fun setGeminiKey(plain: String?) {
+        val key = plain?.trim().orEmpty()
+        val blob = if (key.isEmpty()) null else withContext(Dispatchers.IO) { cipher.get().encrypt(key) }
+        store.edit { if (blob == null) it.remove(K.geminiKey) else it[K.geminiKey] = blob }
+    }
 
     suspend fun savePin(hash: String, salt: String) {
         store.edit { it[K.pinHash] = hash; it[K.pinSalt] = salt; it[K.pinFailed] = 0; it[K.pinLockout] = 0L }
@@ -91,6 +119,17 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         lockEditor = this[K.lockEditor] ?: false,
         logoShape = this[K.logoShape].toEnum(LogoShape.ROUNDED),
         invertZapKeys = this[K.invertZapKeys] ?: false,
+        aiLive = AiLiveSettings(
+            subtitles = this[K.aiSubtitles] ?: false,
+            dubbing = this[K.aiDubbing] ?: false,
+            model = this[K.aiModel]?.takeIf { it.isNotBlank() } ?: AiLiveSettings.DEFAULT_MODEL,
+            target = this[K.aiTarget].toEnum(AiTargetLanguage.MANDARIN),
+            voice = this[K.aiVoice] ?: AiLiveSettings.DEFAULT_VOICE,
+            duckPercent = this[K.aiDuck] ?: 20,
+            showOriginal = this[K.aiShowOriginal] ?: true,
+            position = this[K.aiPosition].toEnum(AiCaptionPosition.BOTTOM),
+            textScale = this[K.aiTextScale] ?: 1f,
+        ),
     )
 
     private fun MutablePreferences.write(s: AppSettings) {
@@ -117,7 +156,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         this[K.lockEditor] = s.lockEditor
         this[K.logoShape] = s.logoShape.name
         this[K.invertZapKeys] = s.invertZapKeys
+        this[K.aiSubtitles] = s.aiLive.subtitles
+        this[K.aiDubbing] = s.aiLive.dubbing
+        this[K.aiModel] = s.aiLive.model.trim().ifEmpty { AiLiveSettings.DEFAULT_MODEL }.take(MAX_MODEL_LEN)
+        this[K.aiTarget] = s.aiLive.target.name
+        this[K.aiVoice] = s.aiLive.voice.trim().take(MAX_MODEL_LEN)
+        this[K.aiDuck] = s.aiLive.duckPercent.coerceIn(0, 100)
+        this[K.aiShowOriginal] = s.aiLive.showOriginal
+        this[K.aiPosition] = s.aiLive.position.name
+        this[K.aiTextScale] = s.aiLive.textScale.coerceIn(0.6f, 2f)
     }
+
+    private companion object { const val MAX_MODEL_LEN = 120 }
 
     private object K {
         val onboarded = booleanPreferencesKey("onboarded")
@@ -147,6 +197,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext ctx: Context) {
         val lockEditor = booleanPreferencesKey("lock_editor")
         val logoShape = stringPreferencesKey("logo_shape")
         val invertZapKeys = booleanPreferencesKey("invert_zap_keys")
+        val aiSubtitles = booleanPreferencesKey("ai_subtitles")
+        val aiDubbing = booleanPreferencesKey("ai_dubbing")
+        val aiModel = stringPreferencesKey("ai_model")
+        val aiTarget = stringPreferencesKey("ai_target")
+        val aiVoice = stringPreferencesKey("ai_voice")
+        val aiDuck = intPreferencesKey("ai_duck_percent")
+        val aiShowOriginal = booleanPreferencesKey("ai_show_original")
+        val aiPosition = stringPreferencesKey("ai_caption_position")
+        val aiTextScale = floatPreferencesKey("ai_text_scale")
+
+        /** Gemini API key, AES-GCM encrypted with the Keystore key of [CredentialCipher]. */
+        val geminiKey = stringPreferencesKey("ai_gemini_key_enc")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
         val pinFailed = intPreferencesKey("pin_failed")
