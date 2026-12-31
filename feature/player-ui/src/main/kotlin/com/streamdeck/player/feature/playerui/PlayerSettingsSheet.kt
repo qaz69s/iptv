@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
@@ -113,6 +114,7 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import com.streamdeck.player.core.datastore.AiCaptionPosition
 import com.streamdeck.player.core.datastore.AiLiveSettings
+import com.streamdeck.player.core.datastore.AiSyncMode
 import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
@@ -171,6 +173,8 @@ fun PlayerSettingsSheet(
     aiHasKey: Boolean = false,
     aiStatus: AiLiveStatus = AiLiveStatus.Off,
     onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit = {},
+    /** Opens the Gemini key dialog (the AI page's only row while no key is saved). */
+    onAiKey: () -> Unit = {},
 ) {
     val p = SdTheme.palette
     val ctx = LocalContext.current
@@ -334,7 +338,7 @@ fun PlayerSettingsSheet(
                                     }
                                     SheetPage.SLEEP -> SleepPage(sleepLeftMs, back, onSleep = { onSleep(it); if (it != null) close() })
                                     SheetPage.SUB_STYLE -> SubStylePage(subtitleStyle, onSubtitleStyle, back)
-                                    SheetPage.AI_LIVE -> AiLivePage(ai, aiHasKey, aiStatus, onAi, back)
+                                    SheetPage.AI_LIVE -> AiLivePage(ai, aiHasKey, aiStatus, onAi, onAiKey, back)
                                 }
                             }
                         }
@@ -448,56 +452,74 @@ private fun aiSummary(ai: AiLiveSettings): String = when {
     else -> stringResource(R.string.subtitles_off)
 }
 
-/** AI real-time subtitles / dubbing: switches, language, voice, ducking and subtitle look. Changes apply at once. */
+/**
+ * AI real-time subtitles / dubbing: the two switches, then only the options that apply (dubbing voice / volume while
+ * dubbing is on, subtitle look while subtitles are on). Without a key the page is one row that opens the key dialog.
+ */
 @Composable
 private fun AiLivePage(
     ai: AiLiveSettings,
     hasKey: Boolean,
     status: AiLiveStatus,
     onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit,
+    onSetKey: () -> Unit,
     back: () -> Unit,
 ) {
     val p = SdTheme.palette
     PageHeader(stringResource(R.string.ai_live), back)
+    if (!hasKey) {
+        Group { SheetRow(Icons.Default.Key, stringResource(R.string.ai_need_key), null, chevron = true, onClick = onSetKey) }
+        return
+    }
     Group {
         ToggleRow(Icons.Default.Subtitles, stringResource(R.string.ai_subtitles), ai.subtitles) { onAi { it.copy(subtitles = !it.subtitles) } }
         ToggleRow(Icons.Default.RecordVoiceOver, stringResource(R.string.ai_dubbing), ai.dubbing) { onAi { it.copy(dubbing = !it.dubbing) } }
     }
-    val note = when {
-        !hasKey -> stringResource(R.string.ai_need_key)
-        ai.active -> statusText(status)
-        else -> stringResource(R.string.ai_privacy_note)
-    }
-    if (note != null) {
+    if (!ai.active) return
+    statusText(status)?.let { note ->
         Text(
-            note, color = if (status is AiLiveStatus.Error || !hasKey) p.hueRed else p.textTertiary, style = MaterialTheme.typography.bodySmall,
+            note, color = if (status is AiLiveStatus.Error) p.hueRed else p.textTertiary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_MARGIN + 6.dp, vertical = 4.dp),
         )
     }
     SectionLabel(stringResource(R.string.ai_target))
     val targets = AiTargetLanguage.entries
     Segmented(targets.map { stringResource(it.labelRes()) }, targets.indexOf(ai.target)) { i -> onAi { it.copy(target = targets[i]) } }
-    SectionLabel(stringResource(R.string.ai_voice))
-    val voices = AiLiveSettings.VOICES
-    Segmented(
-        voices.map { if (it == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else it },
-        voices.indexOf(ai.voice),
-    ) { i -> onAi { it.copy(voice = voices[i]) } }
-    SectionLabel(stringResource(R.string.ai_duck))
-    val ducks = AiLiveSettings.DUCK_LEVELS
-    Segmented(ducks.map { "$it%" }, ducks.indexOf(ai.duckPercent)) { i -> onAi { it.copy(duckPercent = ducks[i]) } }
-    SectionLabel(stringResource(R.string.ai_position))
-    val positions = AiCaptionPosition.entries
-    Segmented(
-        positions.map { stringResource(if (it == AiCaptionPosition.TOP) R.string.ai_pos_top else R.string.ai_pos_bottom) },
-        positions.indexOf(ai.position),
-    ) { i -> onAi { it.copy(position = positions[i]) } }
-    SectionLabel(stringResource(R.string.ai_text_size))
-    val scales = AiLiveSettings.TEXT_SCALES
-    Segmented(scales.map { "${(it * 100).toInt()}%" }, scales.indexOf(ai.textScale)) { i -> onAi { it.copy(textScale = scales[i]) } }
-    Group {
-        ToggleRow(null, stringResource(R.string.ai_show_original), ai.showOriginal) { onAi { it.copy(showOriginal = !it.showOriginal) } }
+    SectionLabel(stringResource(R.string.ai_sync))
+    val syncs = AiSyncMode.entries
+    Segmented(syncs.map { stringResource(it.labelRes()) }, syncs.indexOf(ai.sync)) { i -> onAi { it.copy(sync = syncs[i]) } }
+    if (ai.dubbing) {
+        SectionLabel(stringResource(R.string.ai_voice))
+        val voices = AiLiveSettings.VOICES
+        Segmented(
+            voices.map { if (it == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else it },
+            voices.indexOf(ai.voice),
+        ) { i -> onAi { it.copy(voice = voices[i]) } }
+        SectionLabel(stringResource(R.string.ai_duck))
+        val ducks = AiLiveSettings.DUCK_LEVELS
+        Segmented(ducks.map { "$it%" }, ducks.indexOf(ai.duckPercent)) { i -> onAi { it.copy(duckPercent = ducks[i]) } }
     }
+    if (ai.subtitles) {
+        SectionLabel(stringResource(R.string.ai_position))
+        val positions = AiCaptionPosition.entries
+        Segmented(
+            positions.map { stringResource(if (it == AiCaptionPosition.TOP) R.string.ai_pos_top else R.string.ai_pos_bottom) },
+            positions.indexOf(ai.position),
+        ) { i -> onAi { it.copy(position = positions[i]) } }
+        SectionLabel(stringResource(R.string.ai_text_size))
+        val scales = AiLiveSettings.TEXT_SCALES
+        Segmented(scales.map { "${(it * 100).toInt()}%" }, scales.indexOf(ai.textScale)) { i -> onAi { it.copy(textScale = scales[i]) } }
+        Group {
+            ToggleRow(null, stringResource(R.string.ai_show_original), ai.showOriginal) { onAi { it.copy(showOriginal = !it.showOriginal) } }
+        }
+    }
+}
+
+internal fun AiSyncMode.labelRes(): Int = when (this) {
+    AiSyncMode.OFF -> R.string.ai_sync_off
+    AiSyncMode.AUTO -> R.string.ai_sync_auto
+    AiSyncMode.LEAD_2S -> R.string.ai_sync_2s
+    AiSyncMode.LEAD_3S -> R.string.ai_sync_3s
 }
 
 internal fun AiTargetLanguage.labelRes(): Int = when (this) {

@@ -60,6 +60,17 @@ enum class AiTargetLanguage(val code: String) {
     CANTONESE("zh-Hant"),
 }
 
+/**
+ * 画面同步: how far ahead of the picture a hidden, muted audio-only player listens, so subtitles and dubbing can be
+ * held back to line up with the picture. [AUTO] follows the measured Gemini latency (1–4 s).
+ */
+enum class AiSyncMode(val fixedLeadMs: Long?) {
+    OFF(null),
+    AUTO(null),
+    LEAD_2S(2_000L),
+    LEAD_3S(3_000L),
+}
+
 /** Where the AI bilingual subtitles sit on the picture. */
 enum class AiCaptionPosition { BOTTOM, TOP }
 
@@ -82,6 +93,7 @@ data class AiLiveSettings(
     val showOriginal: Boolean = true,
     val position: AiCaptionPosition = AiCaptionPosition.BOTTOM,
     val textScale: Float = 1f,
+    val sync: AiSyncMode = AiSyncMode.AUTO,
 ) {
     val active: Boolean get() = subtitles || dubbing
 

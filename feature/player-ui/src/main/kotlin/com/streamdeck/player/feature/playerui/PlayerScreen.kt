@@ -2,6 +2,8 @@
 
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.GeminiKeyDialog
+import com.streamdeck.player.core.network.gemini.GeminiKeys
 import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -550,9 +552,10 @@ fun PlayerScreen(
                 }
             }
         }
+        val keyMask by vm.geminiKeyMask.collectAsStateWithLifecycle()
+        var keyDialog by remember { mutableStateOf(false) }
         sheet?.let { start ->
             val aiStatus by vm.aiStatus.collectAsStateWithLifecycle()
-            val hasKey by vm.hasGeminiKey.collectAsStateWithLifecycle()
             PlayerSettingsSheet(
                 start = start,
                 player = player,
@@ -567,9 +570,19 @@ fun PlayerScreen(
                 onDismiss = { sheet = null },
                 requestFocus = tv,
                 ai = settings.aiLive,
-                aiHasKey = hasKey,
+                aiHasKey = keyMask != null,
                 aiStatus = aiStatus,
                 onAi = vm::updateAi,
+                onAiKey = { keyDialog = true },
+            )
+        }
+        if (keyDialog) {
+            GeminiKeyDialog(
+                savedMask = keyMask,
+                isValid = GeminiKeys::looksValid,
+                onSave = { vm.saveGeminiKey(it); keyDialog = false },
+                onClear = { vm.saveGeminiKey(null); keyDialog = false },
+                onDismiss = { keyDialog = false },
             )
         }
     }

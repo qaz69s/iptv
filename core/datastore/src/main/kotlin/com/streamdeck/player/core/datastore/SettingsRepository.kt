@@ -129,6 +129,7 @@ class SettingsRepository @Inject constructor(
             showOriginal = this[K.aiShowOriginal] ?: true,
             position = this[K.aiPosition].toEnum(AiCaptionPosition.BOTTOM),
             textScale = this[K.aiTextScale] ?: 1f,
+            sync = this[K.aiSync].toEnum(AiSyncMode.AUTO),
         ),
     )
 
@@ -165,6 +166,7 @@ class SettingsRepository @Inject constructor(
         this[K.aiShowOriginal] = s.aiLive.showOriginal
         this[K.aiPosition] = s.aiLive.position.name
         this[K.aiTextScale] = s.aiLive.textScale.coerceIn(0.6f, 2f)
+        this[K.aiSync] = s.aiLive.sync.name
     }
 
     private companion object { const val MAX_MODEL_LEN = 120 }
@@ -206,6 +208,7 @@ class SettingsRepository @Inject constructor(
         val aiShowOriginal = booleanPreferencesKey("ai_show_original")
         val aiPosition = stringPreferencesKey("ai_caption_position")
         val aiTextScale = floatPreferencesKey("ai_text_scale")
+        val aiSync = stringPreferencesKey("ai_sync")
 
         /** Gemini API key, AES-GCM encrypted with the Keystore key of [CredentialCipher]. */
         val geminiKey = stringPreferencesKey("ai_gemini_key_enc")

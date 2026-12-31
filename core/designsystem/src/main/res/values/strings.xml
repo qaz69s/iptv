@@ -18,4 +18,15 @@
     <string name="ds_more">More</string>
     <string name="ds_next">Next</string>
     <string name="ds_close">Close</string>
+    <!-- Gemini API key (shared by settings and the player) -->
+    <string name="ds_ai_key">Gemini API key</string>
+    <string name="ds_ai_key_hint">Free at aistudio.google.com</string>
+    <string name="ds_ai_key_saved">Saved: %1$s</string>
+    <string name="ds_ai_key_input">Paste key</string>
+    <string name="ds_ai_key_new">New key</string>
+    <string name="ds_ai_key_bad_format">Starts with AIza or AQ.</string>
+    <string name="ds_ai_key_clear">Clear</string>
+    <string name="ds_ai_key_replace">Replace</string>
+    <string name="ds_ai_key_show">Show key</string>
+    <string name="ds_ai_key_hide">Hide key</string>
 </resources>

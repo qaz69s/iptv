@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import com.streamdeck.player.core.datastore.AiCaptionPosition
 import com.streamdeck.player.core.datastore.AiLiveSettings
+import com.streamdeck.player.core.datastore.AiSyncMode
 import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
@@ -76,6 +78,7 @@ fun PlayerSettingsDialog(
     ai: AiLiveSettings = AiLiveSettings(),
     aiHasKey: Boolean = false,
     onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit = {},
+    onAiKey: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var tracksVersion by remember { mutableIntStateOf(0) }
@@ -123,22 +126,12 @@ fun PlayerSettingsDialog(
                 }
                 if (PanelSection.AI in sections) {
                     item(key = "h_ai") { Header(stringResource(R.string.ai_live)) }
-                    if (!aiHasKey) item(key = "ai_key") { Text(stringResource(R.string.ai_need_key), Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-                    item(key = "ai_sub") { Option(stringResource(R.string.ai_subtitles), ai.subtitles) { onAi { it.copy(subtitles = !it.subtitles) } } }
-                    item(key = "ai_dub") { Option(stringResource(R.string.ai_dubbing), ai.dubbing) { onAi { it.copy(dubbing = !it.dubbing) } } }
-                    item(key = "ai_target") {
-                        Column {
-                            Header(stringResource(R.string.ai_target))
-                            ChipRow(AiTargetLanguage.entries, { stringResource(it.labelRes()) }, ai.target) { t -> onAi { it.copy(target = t) } }
-                            Header(stringResource(R.string.ai_voice))
-                            ChipRow(
-                                AiLiveSettings.VOICES,
-                                { v -> if (v == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else v },
-                                ai.voice,
-                            ) { v -> onAi { it.copy(voice = v) } }
-                            Header(stringResource(R.string.ai_duck))
-                            ChipRow(AiLiveSettings.DUCK_LEVELS, { "$it%" }, ai.duckPercent) { d -> onAi { it.copy(duckPercent = d) } }
-                        }
+                    if (!aiHasKey) {
+                        item(key = "ai_key") { Option(stringResource(R.string.ai_need_key), false, onAiKey) }
+                    } else {
+                        item(key = "ai_sub") { Option(stringResource(R.string.ai_subtitles), ai.subtitles) { onAi { it.copy(subtitles = !it.subtitles) } } }
+                        item(key = "ai_dub") { Option(stringResource(R.string.ai_dubbing), ai.dubbing) { onAi { it.copy(dubbing = !it.dubbing) } } }
+                        if (ai.active) item(key = "ai_opts") { AiOptions(ai, onAi) }
                     }
                 }
                 if (PanelSection.SLEEP in sections) {
@@ -183,6 +176,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.trackItems(menu: Trac
         item(key = "t_${menu.kind}_$i") {
             val label = TrackOptions.label(opt.format).ifBlank { stringResource(R.string.track_n, i + 1) }
             Option(label, opt.selected && !menu.isAuto) { TrackOptions.select(p, opt) }
+        }
+    }
+}
+
+/** Language and sync, then dubbing options while dubbing is on and subtitle look while subtitles are on. */
+@Composable
+private fun AiOptions(ai: AiLiveSettings, onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit) {
+    Column {
+        Header(stringResource(R.string.ai_target))
+        ChipRow(AiTargetLanguage.entries, { stringResource(it.labelRes()) }, ai.target) { t -> onAi { it.copy(target = t) } }
+        Header(stringResource(R.string.ai_sync))
+        ChipRow(AiSyncMode.entries, { stringResource(it.labelRes()) }, ai.sync) { m -> onAi { it.copy(sync = m) } }
+        if (ai.dubbing) {
+            Header(stringResource(R.string.ai_voice))
+            ChipRow(
+                AiLiveSettings.VOICES,
+                { v -> if (v == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else v },
+                ai.voice,
+            ) { v -> onAi { it.copy(voice = v) } }
+            Header(stringResource(R.string.ai_duck))
+            ChipRow(AiLiveSettings.DUCK_LEVELS, { "$it%" }, ai.duckPercent) { d -> onAi { it.copy(duckPercent = d) } }
+        }
+        if (ai.subtitles) {
+            Header(stringResource(R.string.ai_position))
+            ChipRow(
+                AiCaptionPosition.entries,
+                { stringResource(if (it == AiCaptionPosition.TOP) R.string.ai_pos_top else R.string.ai_pos_bottom) },
+                ai.position,
+            ) { pos -> onAi { it.copy(position = pos) } }
+            Header(stringResource(R.string.ai_text_size))
+            ChipRow(AiLiveSettings.TEXT_SCALES, { "${(it * 100).toInt()}%" }, ai.textScale) { sc -> onAi { it.copy(textScale = sc) } }
         }
     }
 }

@@ -534,7 +534,14 @@ class PlayerViewModel @Inject constructor(
     /** AI live translation (subtitles / dubbing) state, owned by the app-scoped player. */
     val aiStatus: StateFlow<com.streamdeck.player.core.player.ai.AiLiveStatus> get() = controller.liveTranslator.status
     val aiCaptions: StateFlow<com.streamdeck.player.core.player.ai.LiveCaptions> get() = controller.liveTranslator.captions
-    val hasGeminiKey: StateFlow<Boolean> = settingsRepo.hasGeminiKey.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Masked saved Gemini key (`AIza…wxyz`), null when none; the key itself never reaches the UI. */
+    val geminiKeyMask: StateFlow<String?> = settingsRepo.geminiKeyStamp
+        .mapLatest { settingsRepo.geminiKey()?.let(com.streamdeck.player.core.network.gemini.GeminiKeys::mask) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Saves the key encrypted with the Keystore; null removes it. */
+    fun saveGeminiKey(key: String?) { viewModelScope.launch { settingsRepo.setGeminiKey(key) } }
 
     fun updateAi(transform: (AiLiveSettings) -> AiLiveSettings) {
         viewModelScope.launch { settingsRepo.update { it.copy(aiLive = transform(it.aiLive)) } }

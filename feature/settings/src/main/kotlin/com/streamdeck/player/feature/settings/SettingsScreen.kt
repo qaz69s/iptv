@@ -59,10 +59,6 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,8 +84,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.streamdeck.player.core.datastore.AiLiveSettings
-import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.BufferProfile
 import com.streamdeck.player.core.datastore.DecoderMode
@@ -102,10 +96,12 @@ import com.streamdeck.player.core.designsystem.SdSwitch
 import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.designsystem.SettingsGroup
 import com.streamdeck.player.core.designsystem.SettingsRow
+import com.streamdeck.player.core.designsystem.GeminiKeyDialog
 import com.streamdeck.player.core.designsystem.findActivity
 import com.streamdeck.player.core.designsystem.focusRing
 import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.designsystem.rememberIsTv
+import com.streamdeck.player.core.network.gemini.GeminiKeys
 import com.streamdeck.player.core.network.gemini.LiveTestResult
 import kotlin.math.roundToInt
 import com.streamdeck.player.core.designsystem.R as DR
@@ -203,36 +199,15 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
             }
 
             item {
+                // One-time setup only; the switches, language, voice and subtitle look live in the player's AI page.
                 SettingsGroup(stringResource(R.string.sec_ai)) {
-                    val ai = s.aiLive
-                    SettingsRow(
-                        stringResource(R.string.ai_subtitles), icon = Icons.Default.Subtitles, tint = p.hueBlue, hint = stringResource(R.string.ai_hint),
-                        trailing = { SdSwitch(ai.subtitles) },
-                    ) { vm.updateAi { it.copy(subtitles = !ai.subtitles) } }
-                    SettingsRow(stringResource(R.string.ai_dubbing), icon = Icons.Default.RecordVoiceOver, tint = p.huePurple,
-                        trailing = { SdSwitch(ai.dubbing) }) { vm.updateAi { it.copy(dubbing = !ai.dubbing) } }
                     SettingsRow(
                         stringResource(R.string.ai_key), icon = Icons.Default.Key, tint = p.hueAmber,
-                        value = keyMask ?: stringResource(R.string.ai_key_none), hint = stringResource(R.string.ai_key_hint),
+                        value = keyMask ?: stringResource(R.string.ai_key_none),
                     ) { dialog = Dialog.AiKey }
-                    SettingsRow(stringResource(R.string.ai_model), icon = Icons.Default.Memory, tint = p.hueGreen, value = ai.model) { dialog = Dialog.AiModel }
-                    val target = stringResource(R.string.ai_target)
-                    val targetOpts = AiTargetLanguage.entries.map { Choice<Any>(it, stringResource(it.label())) }
-                    SettingsRow(target, icon = Icons.Default.Translate, tint = p.hueBlue, value = stringResource(ai.target.label())) {
-                        pick(target, targetOpts, ai.target) { v -> vm.updateAi { it.copy(target = v as AiTargetLanguage) } }
-                    }
-                    val voice = stringResource(R.string.ai_voice)
-                    val original = stringResource(R.string.ai_voice_original)
-                    val voiceLabel: (String) -> String = { v -> if (v == AiLiveSettings.VOICE_ORIGINAL) original else v }
-                    SettingsRow(voice, icon = Icons.Default.RecordVoiceOver, tint = p.huePurple, value = voiceLabel(ai.voice)) {
-                        val opts = AiLiveSettings.VOICES.map { Choice<Any>(it, voiceLabel(it)) }
-                        pick(voice, opts, ai.voice) { v -> vm.updateAi { it.copy(voice = v as String) } }
-                    }
-                    val duck = stringResource(R.string.ai_duck)
-                    SettingsRow(duck, icon = Icons.AutoMirrored.Filled.VolumeDown, tint = p.hueAmber, value = "${ai.duckPercent}%") {
-                        val opts = AiLiveSettings.DUCK_LEVELS.map { Choice<Any>(it, "$it%") }
-                        pick(duck, opts, ai.duckPercent) { v -> vm.updateAi { it.copy(duckPercent = v as Int) } }
-                    }
+                    SettingsRow(
+                        stringResource(R.string.ai_model), icon = Icons.Default.Memory, tint = p.hueGreen, value = s.aiLive.model,
+                    ) { dialog = Dialog.AiModel }
                     SettingsRow(stringResource(R.string.ai_test), icon = Icons.Default.NetworkCheck, tint = p.hueGreen, divider = false, chevron = false,
                         value = if (busy) stringResource(R.string.ai_testing) else null, enabled = !busy && keyMask != null) { vm.testAi() }
                 }
@@ -308,7 +283,8 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
         is Dialog.Pick -> PickDialog(d) { dialog = null }
         Dialog.NewPin -> NewPinDialog(vm.parental::isValidFormat, onSave = { vm.setPin(it); dialog = null }, onDismiss = { dialog = null })
         Dialog.AiKey -> GeminiKeyDialog(
-            hasKey = keyMask != null,
+            savedMask = keyMask,
+            isValid = GeminiKeys::looksValid,
             onSave = { vm.saveGeminiKey(it); dialog = null },
             onClear = { vm.saveGeminiKey(null); dialog = null },
             onDismiss = { dialog = null },
@@ -479,9 +455,4 @@ private fun AspectMode.label() = when (this) {
     AspectMode.FILL -> R.string.aspect_fill
     AspectMode.STRETCH -> R.string.aspect_stretch
     AspectMode.ORIGINAL -> R.string.aspect_original
-}
-
-private fun AiTargetLanguage.label() = when (this) {
-    AiTargetLanguage.MANDARIN -> R.string.ai_target_mandarin
-    AiTargetLanguage.CANTONESE -> R.string.ai_target_cantonese
 }
