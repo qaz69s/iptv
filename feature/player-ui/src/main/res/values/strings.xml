@@ -112,4 +112,37 @@
     <string name="sub_preview">Subtitles will look like this</string>
     <string name="no_channel_number">No channel %1$d</string>
     <string name="press_back_again">Press BACK again to exit</string>
+    <!-- AI live translation (Gemini Live) -->
+    <string name="ai_live">AI live translate</string>
+    <string name="ai_subtitles">Bilingual subtitles</string>
+    <string name="ai_dubbing">Chinese dubbing</string>
+    <string name="ai_both">Subtitles + dubbing</string>
+    <string name="ai_need_key">No key set</string>
+    <string name="ai_target">Translate into</string>
+    <string name="ai_target_mandarin">Mandarin</string>
+    <string name="ai_target_cantonese">Cantonese</string>
+    <string name="ai_sync">Sync to picture</string>
+    <string name="ai_sync_off">Off</string>
+    <string name="ai_sync_auto">Auto</string>
+    <string name="ai_sync_2s">2 s</string>
+    <string name="ai_sync_3s">3 s</string>
+    <string name="ai_voice">Voice</string>
+    <string name="ai_voice_original">Original</string>
+    <string name="ai_duck">Original volume</string>
+    <string name="ai_position">Subtitle position</string>
+    <string name="ai_pos_bottom">Bottom</string>
+    <string name="ai_pos_top">Top</string>
+    <string name="ai_text_size">Subtitle size</string>
+    <string name="ai_show_original">Show original</string>
+    <string name="ai_status_connecting">Connecting</string>
+    <string name="ai_status_reconnecting">Reconnecting %1$d/%2$d</string>
+    <string name="ai_status_active">Translating</string>
+    <string name="ai_err_no_key">No key set</string>
+    <string name="ai_err_invalid_key">Invalid key</string>
+    <string name="ai_err_model">Model unavailable</string>
+    <string name="ai_err_quota">Quota used up</string>
+    <string name="ai_err_offline">Offline</string>
+    <string name="ai_err_network">Can\'t reach Gemini</string>
+    <string name="ai_err_server">Server error</string>
+    <string name="ai_err_no_audio">Passthrough audio not supported</string>
 </resources>

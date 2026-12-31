@@ -2,6 +2,8 @@
 
 package com.streamdeck.player.feature.playerui
 
+import com.streamdeck.player.core.designsystem.GeminiKeyDialog
+import com.streamdeck.player.core.network.gemini.GeminiKeys
 import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -459,6 +461,8 @@ fun PlayerScreen(
                     page = true, player, aspectOverride ?: settings.aspect, settings.subtitle,
                     Modifier.graphicsLayer { transition.applyVideo(this, landscape, centreOffset = 0f) },
                 )
+                // AI bilingual subtitles sit on the picture, under the controls.
+                AiLiveCaptions(vm, compact = inPip)
                 if (!inPip) {
                     // The controls fade out while the video is dragged down to leave full screen.
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.chromeAlpha(size.height) }) {
@@ -548,7 +552,10 @@ fun PlayerScreen(
                 }
             }
         }
+        val keyMask by vm.geminiKeyMask.collectAsStateWithLifecycle()
+        var keyDialog by remember { mutableStateOf(false) }
         sheet?.let { start ->
+            val aiStatus by vm.aiStatus.collectAsStateWithLifecycle()
             PlayerSettingsSheet(
                 start = start,
                 player = player,
@@ -562,6 +569,20 @@ fun PlayerScreen(
                 onSleep = { minutes -> if (minutes == null) vm.sleep.cancel() else vm.sleep.start(minutes) },
                 onDismiss = { sheet = null },
                 requestFocus = tv,
+                ai = settings.aiLive,
+                aiHasKey = keyMask != null,
+                aiStatus = aiStatus,
+                onAi = vm::updateAi,
+                onAiKey = { keyDialog = true },
+            )
+        }
+        if (keyDialog) {
+            GeminiKeyDialog(
+                savedMask = keyMask,
+                isValid = GeminiKeys::looksValid,
+                onSave = { vm.saveGeminiKey(it); keyDialog = false },
+                onClear = { vm.saveGeminiKey(null); keyDialog = false },
+                onDismiss = { keyDialog = false },
             )
         }
     }

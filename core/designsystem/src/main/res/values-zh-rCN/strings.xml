@@ -18,4 +18,15 @@
     <string name="ds_more">更多</string>
     <string name="ds_next">下一步</string>
     <string name="ds_close">关闭</string>
+    <!-- Gemini API 密钥（设置与播放器共用） -->
+    <string name="ds_ai_key">Gemini API 密钥</string>
+    <string name="ds_ai_key_hint">在 aistudio.google.com 免费获取</string>
+    <string name="ds_ai_key_saved">已保存：%1$s</string>
+    <string name="ds_ai_key_input">粘贴密钥</string>
+    <string name="ds_ai_key_new">新密钥</string>
+    <string name="ds_ai_key_bad_format">应以 AIza 或 AQ. 开头</string>
+    <string name="ds_ai_key_clear">清除</string>
+    <string name="ds_ai_key_replace">更换</string>
+    <string name="ds_ai_key_show">显示密钥</string>
+    <string name="ds_ai_key_hide">隐藏密钥</string>
 </resources>

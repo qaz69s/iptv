@@ -112,4 +112,37 @@
     <string name="sub_preview">字幕效果预览</string>
     <string name="no_channel_number">没有 %1$d 号频道</string>
     <string name="press_back_again">再按一次返回键退出</string>
+    <!-- AI 实时翻译（Gemini Live） -->
+    <string name="ai_live">AI 实时翻译</string>
+    <string name="ai_subtitles">双语字幕</string>
+    <string name="ai_dubbing">中文配音</string>
+    <string name="ai_both">字幕 + 配音</string>
+    <string name="ai_need_key">未设置密钥</string>
+    <string name="ai_target">翻译为</string>
+    <string name="ai_target_mandarin">普通话</string>
+    <string name="ai_target_cantonese">粤语</string>
+    <string name="ai_sync">画面同步</string>
+    <string name="ai_sync_off">关</string>
+    <string name="ai_sync_auto">自动</string>
+    <string name="ai_sync_2s">2 秒</string>
+    <string name="ai_sync_3s">3 秒</string>
+    <string name="ai_voice">音色</string>
+    <string name="ai_voice_original">原声</string>
+    <string name="ai_duck">原声音量</string>
+    <string name="ai_position">字幕位置</string>
+    <string name="ai_pos_bottom">底部</string>
+    <string name="ai_pos_top">顶部</string>
+    <string name="ai_text_size">字幕大小</string>
+    <string name="ai_show_original">显示原文</string>
+    <string name="ai_status_connecting">连接中</string>
+    <string name="ai_status_reconnecting">重连中 %1$d/%2$d</string>
+    <string name="ai_status_active">翻译中</string>
+    <string name="ai_err_no_key">未设置密钥</string>
+    <string name="ai_err_invalid_key">密钥无效</string>
+    <string name="ai_err_model">模型不可用</string>
+    <string name="ai_err_quota">额度已用完</string>
+    <string name="ai_err_offline">网络不可用</string>
+    <string name="ai_err_network">连不上 Gemini</string>
+    <string name="ai_err_server">服务出错</string>
+    <string name="ai_err_no_audio">不支持直通音频</string>
 </resources>

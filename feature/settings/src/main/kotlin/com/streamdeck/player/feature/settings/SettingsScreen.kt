@@ -56,6 +56,9 @@ import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,10 +96,13 @@ import com.streamdeck.player.core.designsystem.SdSwitch
 import com.streamdeck.player.core.designsystem.SdTheme
 import com.streamdeck.player.core.designsystem.SettingsGroup
 import com.streamdeck.player.core.designsystem.SettingsRow
+import com.streamdeck.player.core.designsystem.GeminiKeyDialog
 import com.streamdeck.player.core.designsystem.findActivity
 import com.streamdeck.player.core.designsystem.focusRing
 import com.streamdeck.player.core.designsystem.iconPlateShape
 import com.streamdeck.player.core.designsystem.rememberIsTv
+import com.streamdeck.player.core.network.gemini.GeminiKeys
+import com.streamdeck.player.core.network.gemini.LiveTestResult
 import kotlin.math.roundToInt
 import com.streamdeck.player.core.designsystem.R as DR
 
@@ -106,6 +112,8 @@ private sealed interface Dialog {
     data class Pick(val title: String, val options: List<Choice<Any>>, val selected: Any, val onPick: (Any) -> Unit) : Dialog
     data object NewPin : Dialog
     data object Privacy : Dialog
+    data object AiKey : Dialog
+    data object AiModel : Dialog
 }
 
 private val RECONNECT_OPTIONS = listOf(0, 1, 2, 3, 5, 8, 10, 15, 20)
@@ -124,6 +132,7 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
     val message by vm.message.collectAsStateWithLifecycle()
     val historyCount by vm.historyCount.collectAsStateWithLifecycle()
     val summary by vm.playlistSummary.collectAsStateWithLifecycle()
+    val keyMask by vm.geminiKeyMask.collectAsStateWithLifecycle()
     val gate = rememberPinGate()
     var unlocked by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
@@ -186,6 +195,21 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                         trailing = { SdSwitch(s.invertZapKeys) }) { vm.update { it.copy(invertZapKeys = !s.invertZapKeys) } }
                     SettingsRow(stringResource(R.string.allow_metered), icon = Icons.Default.DataUsage, tint = p.hueAmber, hint = stringResource(R.string.allow_metered_hint), divider = false,
                         trailing = { SdSwitch(s.allowMetered) }) { vm.update { it.copy(allowMetered = !s.allowMetered) } }
+                }
+            }
+
+            item {
+                // One-time setup only; the switches, language, voice and subtitle look live in the player's AI page.
+                SettingsGroup(stringResource(R.string.sec_ai)) {
+                    SettingsRow(
+                        stringResource(R.string.ai_key), icon = Icons.Default.Key, tint = p.hueAmber,
+                        value = keyMask ?: stringResource(R.string.ai_key_none),
+                    ) { dialog = Dialog.AiKey }
+                    SettingsRow(
+                        stringResource(R.string.ai_model), icon = Icons.Default.Memory, tint = p.hueGreen, value = s.aiLive.model,
+                    ) { dialog = Dialog.AiModel }
+                    SettingsRow(stringResource(R.string.ai_test), icon = Icons.Default.NetworkCheck, tint = p.hueGreen, divider = false, chevron = false,
+                        value = if (busy) stringResource(R.string.ai_testing) else null, enabled = !busy && keyMask != null) { vm.testAi() }
                 }
             }
 
@@ -258,6 +282,14 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
     when (val d = dialog) {
         is Dialog.Pick -> PickDialog(d) { dialog = null }
         Dialog.NewPin -> NewPinDialog(vm.parental::isValidFormat, onSave = { vm.setPin(it); dialog = null }, onDismiss = { dialog = null })
+        Dialog.AiKey -> GeminiKeyDialog(
+            savedMask = keyMask,
+            isValid = GeminiKeys::looksValid,
+            onSave = { vm.saveGeminiKey(it); dialog = null },
+            onClear = { vm.saveGeminiKey(null); dialog = null },
+            onDismiss = { dialog = null },
+        )
+        Dialog.AiModel -> AiModelDialog(s.aiLive.model, onSave = { m -> vm.updateAi { it.copy(model = m) }; dialog = null }, onDismiss = { dialog = null })
         Dialog.Privacy -> AlertDialog(
             onDismissRequest = { dialog = null },
             containerColor = p.card,
@@ -312,6 +344,10 @@ private fun messageText(m: SettingsMessage): String = when (m) {
     SettingsMessage.Exported -> stringResource(R.string.backup_done)
     SettingsMessage.HistoryCleared -> stringResource(R.string.history_cleared)
     is SettingsMessage.EpgUpdated -> stringResource(R.string.epg_updated_count, m.playlists, m.programmes)
+    is SettingsMessage.AiTest -> when (val r = m.result) {
+        is LiveTestResult.Ok -> stringResource(R.string.ai_test_ok, m.model, r.millis.toInt())
+        is LiveTestResult.Failed -> stringResource(R.string.ai_test_failed, stringResource(r.failure.labelRes()))
+    }
     is SettingsMessage.Failed -> stringResource(R.string.operation_failed, when (m.reason) { "INVALID_BACKUP" -> stringResource(R.string.backup_invalid); SettingsViewModel.NO_GUIDE -> stringResource(R.string.epg_no_guide); com.streamdeck.player.core.data.EpgRepository.EPG_IS_PLAYLIST -> stringResource(R.string.epg_err_playlist); com.streamdeck.player.core.data.EpgRepository.EPG_IS_HTML -> stringResource(R.string.epg_err_html); else -> m.reason })
     is SettingsMessage.Restored -> buildString {
         append(stringResource(R.string.restore_done, m.result.playlists, m.result.favorites))

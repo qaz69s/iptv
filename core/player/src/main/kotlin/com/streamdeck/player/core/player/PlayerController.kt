@@ -27,6 +27,8 @@ import com.streamdeck.player.core.datastore.DecoderMode
 import com.streamdeck.player.core.datastore.SettingsRepository
 import com.streamdeck.player.core.network.HttpDefaults
 import com.streamdeck.player.core.network.allowingCleartext
+import com.streamdeck.player.core.player.ai.LiveTranslator
+import com.streamdeck.player.core.player.ai.TappedRenderersFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +62,8 @@ class PlayerController @Inject constructor(
     private val okHttp: OkHttpClient,
     settings: SettingsRepository,
     private val network: NetworkMonitor,
+    /** AI real-time subtitles / dubbing; idle unless switched on in settings. */
+    val liveTranslator: LiveTranslator,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -75,6 +79,11 @@ class PlayerController @Inject constructor(
 
     /** The stream being played, its [StreamRequest.url] being the source (CDN mirror) currently in use. */
     val current: StateFlow<StreamRequest?> = _current.asStateFlow()
+
+    private val _primary = MutableStateFlow<String?>(null)
+
+    /** Primary URL of the stream being played (stays the same across mirror switches); null when stopped. */
+    val primaryUrl: StateFlow<String?> = _primary.asStateFlow()
 
     private val _source = MutableStateFlow<SourceInfo?>(null)
 
@@ -176,6 +185,7 @@ class PlayerController @Inject constructor(
         scope.launch {
             network.online.collect { online -> if (online && _state.value is PlaybackState.Reconnecting) retryNow() }
         }
+        liveTranslator.attach(playerFlow, state, primaryUrl, lookahead = ::buildLookahead)
     }
 
     /** Returns the player, (re)building it if settings that require a new instance have changed. */
@@ -193,7 +203,8 @@ class PlayerController @Inject constructor(
     }
 
     private fun build(cfg: PlayerConfig): ExoPlayer {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true).apply {
+        // Same as DefaultRenderersFactory, plus a pass-through audio tap that feeds AI live translation when it is on.
+        val renderers = TappedRenderersFactory(context, liveTranslator.tap).setEnableDecoderFallback(true).apply {
             if (cfg.decoder == DecoderMode.SOFTWARE_ONLY) {
                 setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 setMediaCodecSelector(SoftwareOnlyCodecSelector)
@@ -233,6 +244,36 @@ class PlayerController @Inject constructor(
             .apply {
                 addListener(listener)
                 addAnalyticsListener(analytics)
+            }
+    }
+
+    /**
+     * AI 画面同步: a muted, audio-only copy of what the main player plays (same item, headers and decoders), feeding
+     * [tap]. No audio focus, no video or text decoding; its live speed is pinned to 1× since [LiveTranslator] places it.
+     * Created only while a sync session runs; null when nothing plays.
+     */
+    private fun buildLookahead(tap: com.streamdeck.player.core.player.ai.AudioTap): ExoPlayer? {
+        val item = _player.value?.currentMediaItem ?: return null
+        val http = httpFactory
+        val dataSource = DefaultDataSource.Factory(context, DataSource.Factory { http.createDataSource() })
+        val renderers = TappedRenderersFactory(context, tap).setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+        val pinned = item.buildUpon()
+            .setLiveConfiguration(item.liveConfiguration.buildUpon().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
+            .build()
+        return ExoPlayer.Builder(context, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setAudioAttributes(audio, false)
+            .build()
+            .apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                volume = 0f
+                setMediaItem(pinned)
+                prepare()
             }
     }
 
@@ -443,6 +484,7 @@ class PlayerController @Inject constructor(
         reconnect.reset()
         _source.value = null
         request = req
+        _primary.value = req.url
         failedSources = 0
         stutterSwitches = 0
         if (!allowMetered && network.isMetered()) {
@@ -636,6 +678,7 @@ class PlayerController @Inject constructor(
         probeJob?.cancel()
         StartupClock.setAwaitingFrame(false)
         request = null
+        _primary.value = null
         _source.value = null
         _player.value?.stop()
         _player.value?.clearMediaItems()

@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import com.streamdeck.player.core.datastore.AiCaptionPosition
+import com.streamdeck.player.core.datastore.AiLiveSettings
+import com.streamdeck.player.core.datastore.AiSyncMode
+import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SubtitleStyle
 import com.streamdeck.player.core.designsystem.SdTheme
@@ -56,7 +60,7 @@ private val SUB_BACKGROUNDS = listOf(0x00000000, 0x99000000.toInt(), 0xFF000000.
 private val SLEEP_PRESETS = listOf(15, 30, 60, 90)
 
 /** Parts of the player panel; quick buttons (字幕 / 音轨 / 画质 / 画面比例) open a single part. */
-enum class PanelSection { VIDEO, AUDIO, TEXT, ASPECT, SLEEP }
+enum class PanelSection { VIDEO, AUDIO, TEXT, ASPECT, SLEEP, AI }
 
 /** Tracks, subtitles, aspect and sleep timer. Opened by the settings button (phone) or MENU key (TV). */
 @Composable
@@ -71,6 +75,10 @@ fun PlayerSettingsDialog(
     onSleep: (minutes: Int?) -> Unit,
     onDismiss: () -> Unit,
     sections: Set<PanelSection> = PanelSection.entries.toSet(),
+    ai: AiLiveSettings = AiLiveSettings(),
+    aiHasKey: Boolean = false,
+    onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit = {},
+    onAiKey: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var tracksVersion by remember { mutableIntStateOf(0) }
@@ -116,6 +124,16 @@ fun PlayerSettingsDialog(
                     item(key = "h_aspect") { Header(stringResource(R.string.aspect)) }
                     items(AspectMode.entries, key = { "a_$it" }) { mode -> Option(stringResource(mode.labelRes()), mode == aspect) { onAspect(mode) } }
                 }
+                if (PanelSection.AI in sections) {
+                    item(key = "h_ai") { Header(stringResource(R.string.ai_live)) }
+                    if (!aiHasKey) {
+                        item(key = "ai_key") { Option(stringResource(R.string.ai_need_key), false, onAiKey) }
+                    } else {
+                        item(key = "ai_sub") { Option(stringResource(R.string.ai_subtitles), ai.subtitles) { onAi { it.copy(subtitles = !it.subtitles) } } }
+                        item(key = "ai_dub") { Option(stringResource(R.string.ai_dubbing), ai.dubbing) { onAi { it.copy(dubbing = !it.dubbing) } } }
+                        if (ai.active) item(key = "ai_opts") { AiOptions(ai, onAi) }
+                    }
+                }
                 if (PanelSection.SLEEP in sections) {
                     item(key = "h_sleep") {
                         Header(
@@ -158,6 +176,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.trackItems(menu: Trac
         item(key = "t_${menu.kind}_$i") {
             val label = TrackOptions.label(opt.format).ifBlank { stringResource(R.string.track_n, i + 1) }
             Option(label, opt.selected && !menu.isAuto) { TrackOptions.select(p, opt) }
+        }
+    }
+}
+
+/** Language and sync, then dubbing options while dubbing is on and subtitle look while subtitles are on. */
+@Composable
+private fun AiOptions(ai: AiLiveSettings, onAi: ((AiLiveSettings) -> AiLiveSettings) -> Unit) {
+    Column {
+        Header(stringResource(R.string.ai_target))
+        ChipRow(AiTargetLanguage.entries, { stringResource(it.labelRes()) }, ai.target) { t -> onAi { it.copy(target = t) } }
+        Header(stringResource(R.string.ai_sync))
+        ChipRow(AiSyncMode.entries, { stringResource(it.labelRes()) }, ai.sync) { m -> onAi { it.copy(sync = m) } }
+        if (ai.dubbing) {
+            Header(stringResource(R.string.ai_voice))
+            ChipRow(
+                AiLiveSettings.VOICES,
+                { v -> if (v == AiLiveSettings.VOICE_ORIGINAL) stringResource(R.string.ai_voice_original) else v },
+                ai.voice,
+            ) { v -> onAi { it.copy(voice = v) } }
+            Header(stringResource(R.string.ai_duck))
+            ChipRow(AiLiveSettings.DUCK_LEVELS, { "$it%" }, ai.duckPercent) { d -> onAi { it.copy(duckPercent = d) } }
+        }
+        if (ai.subtitles) {
+            Header(stringResource(R.string.ai_position))
+            ChipRow(
+                AiCaptionPosition.entries,
+                { stringResource(if (it == AiCaptionPosition.TOP) R.string.ai_pos_top else R.string.ai_pos_bottom) },
+                ai.position,
+            ) { pos -> onAi { it.copy(position = pos) } }
+            Header(stringResource(R.string.ai_text_size))
+            ChipRow(AiLiveSettings.TEXT_SCALES, { "${(it * 100).toInt()}%" }, ai.textScale) { sc -> onAi { it.copy(textScale = sc) } }
         }
     }
 }

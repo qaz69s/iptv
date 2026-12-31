@@ -118,4 +118,21 @@
     <string name="epg_err_html">The guide (EPG) URL returned a web page, not a guide.</string>
     <string name="invert_zap_keys">Invert channel keys</string>
     <string name="invert_zap_keys_hint">▲ / CH+ goes to the next channel instead of the previous one</string>
+    <!-- AI live translation (Gemini Live) -->
+    <string name="sec_ai">AI live translate</string>
+    <string name="ai_key">Gemini API key</string>
+    <string name="ai_key_none">Not set</string>
+    <string name="ai_model">Model</string>
+    <string name="ai_model_custom">Model name</string>
+    <string name="ai_model_hint">Default gemini-4-live-translate</string>
+    <string name="ai_save">Save</string>
+    <string name="ai_test">Test connection</string>
+    <string name="ai_testing">Testing…</string>
+    <string name="ai_test_ok">Connected to %1$s (%2$d ms)</string>
+    <string name="ai_test_failed">Failed: %1$s</string>
+    <string name="ai_err_invalid_key">Invalid key</string>
+    <string name="ai_err_model">Model unavailable</string>
+    <string name="ai_err_quota">Quota used up</string>
+    <string name="ai_err_network">Can\'t reach Gemini</string>
+    <string name="ai_err_server">Server error</string>
 </resources>

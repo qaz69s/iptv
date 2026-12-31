@@ -118,4 +118,21 @@
     <string name="epg_err_html">节目单（EPG）地址返回的是网页，不是节目单。</string>
     <string name="invert_zap_keys">反转换台方向</string>
     <string name="invert_zap_keys_hint">开启后 ▲ / 频道+ 切到下一个频道（默认是上一个）</string>
+    <!-- AI 实时翻译（Gemini Live） -->
+    <string name="sec_ai">AI 实时翻译</string>
+    <string name="ai_key">Gemini API 密钥</string>
+    <string name="ai_key_none">未设置</string>
+    <string name="ai_model">模型</string>
+    <string name="ai_model_custom">模型名称</string>
+    <string name="ai_model_hint">默认 gemini-4-live-translate</string>
+    <string name="ai_save">保存</string>
+    <string name="ai_test">测试连接</string>
+    <string name="ai_testing">测试中…</string>
+    <string name="ai_test_ok">已连接 %1$s（%2$d 毫秒）</string>
+    <string name="ai_test_failed">连接失败：%1$s</string>
+    <string name="ai_err_invalid_key">密钥无效</string>
+    <string name="ai_err_model">模型不可用</string>
+    <string name="ai_err_quota">额度已用完</string>
+    <string name="ai_err_network">连不上 Gemini</string>
+    <string name="ai_err_server">服务出错</string>
 </resources>

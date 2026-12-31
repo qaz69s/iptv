@@ -15,6 +15,7 @@ import com.streamdeck.player.core.data.Program
 import com.streamdeck.player.core.database.ChannelEntity
 import com.streamdeck.player.core.database.ChannelGroupEntity
 import com.streamdeck.player.core.database.ChannelListItem
+import com.streamdeck.player.core.datastore.AiLiveSettings
 import com.streamdeck.player.core.datastore.AppSettings
 import com.streamdeck.player.core.datastore.AspectMode
 import com.streamdeck.player.core.datastore.SettingsRepository
@@ -529,6 +530,22 @@ class PlayerViewModel @Inject constructor(
     fun setAspect(mode: AspectMode) { _aspect.value = mode }
 
     fun setSubtitleStyle(style: SubtitleStyle) { viewModelScope.launch { settingsRepo.update { it.copy(subtitle = style) } } }
+
+    /** AI live translation (subtitles / dubbing) state, owned by the app-scoped player. */
+    val aiStatus: StateFlow<com.streamdeck.player.core.player.ai.AiLiveStatus> get() = controller.liveTranslator.status
+    val aiCaptions: StateFlow<com.streamdeck.player.core.player.ai.LiveCaptions> get() = controller.liveTranslator.captions
+
+    /** Masked saved Gemini key (`AIza…wxyz`), null when none; the key itself never reaches the UI. */
+    val geminiKeyMask: StateFlow<String?> = settingsRepo.geminiKeyStamp
+        .mapLatest { settingsRepo.geminiKey()?.let(com.streamdeck.player.core.network.gemini.GeminiKeys::mask) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Saves the key encrypted with the Keystore; null removes it. */
+    fun saveGeminiKey(key: String?) { viewModelScope.launch { settingsRepo.setGeminiKey(key) } }
+
+    fun updateAi(transform: (AiLiveSettings) -> AiLiveSettings) {
+        viewModelScope.launch { settingsRepo.update { it.copy(aiLive = transform(it.aiLive)) } }
+    }
 
     fun addSubtitle(uri: String, name: String) {
         controller.addExternalSubtitle(ExternalSubtitle(uri, SubtitleMime.forName(name), name))
