@@ -62,7 +62,11 @@ internal fun GeminiKeyDialog(hasKey: Boolean, onSave: (String) -> Unit, onClear:
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(trimmed) }, enabled = valid) { Text(stringResource(R.string.ai_save), color = if (valid) p.accent else p.textTertiary) } },
+        confirmButton = {
+            TextButton(onClick = { onSave(trimmed) }, enabled = valid) {
+                Text(stringResource(R.string.ai_save), color = if (valid) p.accent else p.textTertiary)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_cancel), color = p.accent) } },
     )
 }
@@ -96,7 +100,11 @@ internal fun AiModelDialog(current: String, onSave: (String) -> Unit, onDismiss:
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(text.trim()) }, enabled = ok) { Text(stringResource(R.string.ai_save), color = if (ok) p.accent else p.textTertiary) } },
+        confirmButton = {
+            TextButton(onClick = { onSave(text.trim()) }, enabled = ok) {
+                Text(stringResource(R.string.ai_save), color = if (ok) p.accent else p.textTertiary)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(DR.string.ds_cancel), color = p.accent) } },
     )
 }

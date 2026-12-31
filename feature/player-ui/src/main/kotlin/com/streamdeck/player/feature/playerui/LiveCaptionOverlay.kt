@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,18 +60,30 @@ internal fun LiveCaptionOverlay(
     tv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val scale = ai.textScale.coerceIn(0.6f, 2f) * if (compact) 0.75f else if (tv) 1.3f else 1f
     val top = ai.position == AiCaptionPosition.TOP
+    val sizeFactor = when {
+        compact -> 0.75f
+        tv -> 1.3f
+        else -> 1f
+    }
+    val scale = ai.textScale.coerceIn(0.6f, 2f) * sizeFactor
+    val bottomPad = when {
+        top -> 0.dp
+        compact -> 10.dp
+        tv -> 56.dp
+        else -> 72.dp
+    }
+    val topPad = when {
+        !top -> 0.dp
+        compact -> 8.dp
+        else -> 48.dp
+    }
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = ai.subtitles && !captions.isEmpty,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
-                .padding(
-                    start = 16.dp, end = 16.dp,
-                    top = if (top) (if (compact) 8.dp else 48.dp) else 0.dp,
-                    bottom = if (top) 0.dp else if (compact) 10.dp else if (tv) 56.dp else 72.dp,
-                ),
+                .padding(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad),
         ) {
             Column(
                 Modifier.widthIn(max = if (tv) 1100.dp else 760.dp)

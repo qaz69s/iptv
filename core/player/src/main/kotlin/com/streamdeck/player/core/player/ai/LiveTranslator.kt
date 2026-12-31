@@ -19,7 +19,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
@@ -90,6 +89,7 @@ class LiveTranslator @Inject constructor(
     /** Latest AI settings, read on the socket thread to decide whether to play the dub. */
     @Volatile private var ai = AiLiveSettings()
     private val assembler = CaptionAssembler()
+
     @Volatile private var dub: DubPlayer? = null
     private var attached = false
 
@@ -216,7 +216,13 @@ class LiveTranslator @Inject constructor(
     /** Opens a session, retrying with back-off; null (after setting an error status) when it gives up. */
     private suspend fun connectWithBackoff(setup: String, key: String, reconnect: ReconnectSession, quiet: Boolean = false): Conn? {
         while (true) {
-            if (!quiet) _status.value = if (reconnect.attempts == 0) AiLiveStatus.Connecting else AiLiveStatus.Reconnecting(reconnect.attempts, reconnect.policy.maxAttempts)
+            if (!quiet) {
+                _status.value = if (reconnect.attempts == 0) {
+                    AiLiveStatus.Connecting
+                } else {
+                    AiLiveStatus.Reconnecting(reconnect.attempts, reconnect.policy.maxAttempts)
+                }
+            }
             val conn = Conn(setup, key)
             val failure = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { conn.ready.await() } ?: if (conn.ready.isCompleted) null else LiveFailure.Network
             if (failure == null) {
@@ -342,19 +348,23 @@ class LiveTranslator @Inject constructor(
     private suspend fun ducking(player: StateFlow<Player?>) {
         while (true) {
             delay(DUCK_TICK_MS)
-            val p = player.value ?: continue
-            val d = dub
-            val speaking = ai.dubbing && d != null && d.isSpeaking()
-            val target = if (speaking) ai.duckPercent.coerceIn(0, 100) / 100f else 1f
-            val base = baseVolume ?: if (target >= 1f) continue else p.volume.also { baseVolume = it; duckLevel = 1f }
-            val step = DUCK_TICK_MS.toFloat() / (if (target < duckLevel) FADE_DOWN_MS else FADE_UP_MS)
-            duckLevel = if (target < duckLevel) maxOf(target, duckLevel - step) else minOf(target, duckLevel + step)
-            p.volume = base * duckLevel
-            if (target >= 1f && duckLevel >= 1f) {
-                // Fully back: hand the volume back untouched until the next dub.
-                p.volume = base
-                baseVolume = null
-            }
+            player.value?.let(::duckStep)
+        }
+    }
+
+    /** One fade step towards the volume the dub calls for. Main thread. */
+    private fun duckStep(p: Player) {
+        val d = dub
+        val speaking = ai.dubbing && d != null && d.isSpeaking()
+        val target = if (speaking) ai.duckPercent.coerceIn(0, 100) / 100f else 1f
+        val base = baseVolume ?: if (target >= 1f) return else p.volume.also { baseVolume = it; duckLevel = 1f }
+        val step = DUCK_TICK_MS.toFloat() / (if (target < duckLevel) FADE_DOWN_MS else FADE_UP_MS)
+        duckLevel = if (target < duckLevel) maxOf(target, duckLevel - step) else minOf(target, duckLevel + step)
+        p.volume = base * duckLevel
+        if (target >= 1f && duckLevel >= 1f) {
+            // Fully back: hand the volume back untouched until the next dub.
+            p.volume = base
+            baseVolume = null
         }
     }
 

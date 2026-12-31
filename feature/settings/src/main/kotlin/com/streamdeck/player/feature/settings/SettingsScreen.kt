@@ -62,7 +62,7 @@ import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -205,12 +205,16 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
             item {
                 SettingsGroup(stringResource(R.string.sec_ai)) {
                     val ai = s.aiLive
-                    SettingsRow(stringResource(R.string.ai_subtitles), icon = Icons.Default.Subtitles, tint = p.hueBlue, hint = stringResource(R.string.ai_hint),
-                        trailing = { SdSwitch(ai.subtitles) }) { vm.updateAi { it.copy(subtitles = !ai.subtitles) } }
+                    SettingsRow(
+                        stringResource(R.string.ai_subtitles), icon = Icons.Default.Subtitles, tint = p.hueBlue, hint = stringResource(R.string.ai_hint),
+                        trailing = { SdSwitch(ai.subtitles) },
+                    ) { vm.updateAi { it.copy(subtitles = !ai.subtitles) } }
                     SettingsRow(stringResource(R.string.ai_dubbing), icon = Icons.Default.RecordVoiceOver, tint = p.huePurple,
                         trailing = { SdSwitch(ai.dubbing) }) { vm.updateAi { it.copy(dubbing = !ai.dubbing) } }
-                    SettingsRow(stringResource(R.string.ai_key), icon = Icons.Default.Key, tint = p.hueAmber, value = keyMask ?: stringResource(R.string.ai_key_none),
-                        hint = stringResource(R.string.ai_key_hint)) { dialog = Dialog.AiKey }
+                    SettingsRow(
+                        stringResource(R.string.ai_key), icon = Icons.Default.Key, tint = p.hueAmber,
+                        value = keyMask ?: stringResource(R.string.ai_key_none), hint = stringResource(R.string.ai_key_hint),
+                    ) { dialog = Dialog.AiKey }
                     SettingsRow(stringResource(R.string.ai_model), icon = Icons.Default.Memory, tint = p.hueGreen, value = ai.model) { dialog = Dialog.AiModel }
                     val target = stringResource(R.string.ai_target)
                     val targetOpts = AiTargetLanguage.entries.map { Choice<Any>(it, stringResource(it.label())) }
@@ -221,11 +225,13 @@ fun SettingsScreen(onManagePlaylists: () -> Unit, bottomPadding: androidx.compos
                     val original = stringResource(R.string.ai_voice_original)
                     val voiceLabel: (String) -> String = { v -> if (v == AiLiveSettings.VOICE_ORIGINAL) original else v }
                     SettingsRow(voice, icon = Icons.Default.RecordVoiceOver, tint = p.huePurple, value = voiceLabel(ai.voice)) {
-                        pick(voice, AiLiveSettings.VOICES.map { Choice<Any>(it, voiceLabel(it)) }, ai.voice) { v -> vm.updateAi { it.copy(voice = v as String) } }
+                        val opts = AiLiveSettings.VOICES.map { Choice<Any>(it, voiceLabel(it)) }
+                        pick(voice, opts, ai.voice) { v -> vm.updateAi { it.copy(voice = v as String) } }
                     }
                     val duck = stringResource(R.string.ai_duck)
-                    SettingsRow(duck, icon = Icons.Default.VolumeDown, tint = p.hueAmber, value = "${ai.duckPercent}%") {
-                        pick(duck, AiLiveSettings.DUCK_LEVELS.map { Choice<Any>(it, "$it%") }, ai.duckPercent) { v -> vm.updateAi { it.copy(duckPercent = v as Int) } }
+                    SettingsRow(duck, icon = Icons.AutoMirrored.Filled.VolumeDown, tint = p.hueAmber, value = "${ai.duckPercent}%") {
+                        val opts = AiLiveSettings.DUCK_LEVELS.map { Choice<Any>(it, "$it%") }
+                        pick(duck, opts, ai.duckPercent) { v -> vm.updateAi { it.copy(duckPercent = v as Int) } }
                     }
                     SettingsRow(stringResource(R.string.ai_test), icon = Icons.Default.NetworkCheck, tint = p.hueGreen, divider = false, chevron = false,
                         value = if (busy) stringResource(R.string.ai_testing) else null, enabled = !busy && keyMask != null) { vm.testAi() }

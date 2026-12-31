@@ -151,7 +151,7 @@ private val SHEET_WIDTH_LANDSCAPE = 420.dp
  * inside the sheet; picking an option applies it at once. Colours follow the app theme (light or dark), unlike the
  * controls drawn on the picture. Bottom sheet in portrait, a 420dp card on the right in landscape.
  */
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun PlayerSettingsSheet(
     start: SheetPage,
@@ -346,7 +346,14 @@ fun PlayerSettingsSheet(
 }
 
 @Composable
-private fun MainPage(menus: Map<TrackKind, TrackMenu>, videoLabel: String?, aspect: AspectMode, sleepLeftMs: Long?, ai: AiLiveSettings, go: (SheetPage) -> Unit) {
+private fun MainPage(
+    menus: Map<TrackKind, TrackMenu>,
+    videoLabel: String?,
+    aspect: AspectMode,
+    sleepLeftMs: Long?,
+    ai: AiLiveSettings,
+    go: (SheetPage) -> Unit,
+) {
     val auto = stringResource(R.string.track_auto)
     val video = menus[TrackKind.VIDEO]
     val quality = when {
