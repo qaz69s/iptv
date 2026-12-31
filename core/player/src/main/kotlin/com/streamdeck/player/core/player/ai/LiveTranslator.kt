@@ -5,7 +5,9 @@ import android.util.Log
 import androidx.media3.common.Player
 import com.streamdeck.player.core.common.ReconnectPolicy
 import com.streamdeck.player.core.common.ReconnectSession
+import androidx.media3.exoplayer.ExoPlayer
 import com.streamdeck.player.core.datastore.AiLiveSettings
+import com.streamdeck.player.core.datastore.AiSyncMode
 import com.streamdeck.player.core.datastore.AiTargetLanguage
 import com.streamdeck.player.core.datastore.SettingsRepository
 import com.streamdeck.player.core.network.gemini.GeminiKeys
@@ -100,7 +102,27 @@ class LiveTranslator @Inject constructor(
     private val openConns: MutableSet<Conn> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     /** What a session needs; any change starts a new one. */
-    private data class Spec(val model: String, val target: AiTargetLanguage, val voice: String, val stream: String, val keyStamp: Int)
+    private data class Spec(
+        val model: String,
+        val target: AiTargetLanguage,
+        val voice: String,
+        val stream: String,
+        val keyStamp: Int,
+        val sync: AiSyncMode,
+    )
+
+    /** Builds the muted audio-only twin for 画面同步 (set by [attach]); null = sync unavailable. */
+    private var lookaheadFactory: ((AudioTap) -> ExoPlayer?)? = null
+
+    /** 画面同步 state of the running session; all null / 0 while sync is off, so nothing extra runs. */
+    @Volatile private var scheduler: OutputScheduler? = null
+
+    /** How long Gemini's answers are held back so they line up with the picture; 0 = shown as they arrive. */
+    @Volatile private var holdMs = 0L
+
+    @Volatile private var latency = LatencyTracker()
+
+    @Volatile private var sync: LookaheadSync? = null
 
     private sealed interface Wanted {
         data object Off : Wanted
@@ -110,11 +132,17 @@ class LiveTranslator @Inject constructor(
 
     /**
      * Starts following the player. Called once by the player controller with its flows: [primaryUrl] identifies the
-     * stream (null when stopped).
+     * stream (null when stopped); [lookahead] builds the muted audio-only twin used by 画面同步.
      */
-    fun attach(player: StateFlow<Player?>, state: StateFlow<PlaybackState>, primaryUrl: StateFlow<String?>) {
+    fun attach(
+        player: StateFlow<Player?>,
+        state: StateFlow<PlaybackState>,
+        primaryUrl: StateFlow<String?>,
+        lookahead: ((AudioTap) -> ExoPlayer?)? = null,
+    ) {
         if (attached) return
         attached = true
+        lookaheadFactory = lookahead
         scope.launch {
             settings.settings.map { it.aiLive }.distinctUntilChanged().collect {
                 ai = it
@@ -132,7 +160,7 @@ class LiveTranslator @Inject constructor(
             when {
                 !s.active || url == null || !isPlaying -> Wanted.Off
                 !online -> Wanted.Offline
-                else -> Wanted.Run(Spec(s.model.trim(), s.target, s.voice.trim(), url, keyStamp))
+                else -> Wanted.Run(Spec(s.model.trim(), s.target, s.voice.trim(), url, keyStamp, s.sync))
             }
         }.distinctUntilChanged().let { wanted ->
             scope.launch {
@@ -166,7 +194,16 @@ class LiveTranslator @Inject constructor(
         try {
             coroutineScope {
                 tap.lastDeliveredAt = 0L
-                tap.consumer = { audio.trySend(it) }
+                val send: (ShortArray) -> Unit = { audio.trySend(it) }
+                tap.consumer = send
+                latency = LatencyTracker()
+                val factory = lookaheadFactory
+                if (spec.sync != AiSyncMode.OFF && factory != null) {
+                    val s = LookaheadSync(factory)
+                    sync = s
+                    scheduler = OutputScheduler { SystemClock.elapsedRealtime() }
+                    launch { followPicture(s, spec.sync, player, send) }
+                }
                 launch(Dispatchers.IO) { pumpAudio(audio) }
                 launch { watchAudio() }
                 launch { expireCaptions() }
@@ -206,6 +243,11 @@ class LiveTranslator @Inject constructor(
             }
         } finally {
             tap.consumer = null
+            sync?.release()
+            sync = null
+            holdMs = 0L
+            scheduler?.shutdown()
+            scheduler = null
             audio.close()
             active = null
             synchronized(openConns) { openConns.toList() }.forEach { it.socket.close() }
@@ -265,6 +307,7 @@ class LiveTranslator @Inject constructor(
                     // Drop audio while no session is ready, or when the uplink can't keep up (keeps latency bounded).
                     if (conn != null && conn.socket.isReady && conn.socket.queueSize() < MAX_SEND_BACKLOG) {
                         conn.socket.send(GeminiLiveProtocol.audioMessage(chunk))
+                        if (sync != null) latency.onChunk(LatencyTracker.rms(chunk), SystemClock.elapsedRealtime())
                     }
                     filled = 0
                 }
@@ -276,7 +319,7 @@ class LiveTranslator @Inject constructor(
     private suspend fun watchAudio() {
         delay(NO_AUDIO_AFTER_MS)
         while (true) {
-            val last = tap.lastDeliveredAt
+            val last = (sync?.takeIf { it.locked }?.tap ?: tap).lastDeliveredAt
             val silentFor = SystemClock.elapsedRealtime() - last
             if (last == 0L || silentFor > NO_AUDIO_AFTER_MS) {
                 if (_status.value == AiLiveStatus.Active) _status.value = AiLiveStatus.Error(AiLiveError.NO_AUDIO)
@@ -301,6 +344,19 @@ class LiveTranslator @Inject constructor(
 
     /** Socket thread. */
     private fun onEvent(from: Conn, e: ServerEvent) {
+        if (e is ServerEvent.GoAway) {
+            from.goAway.complete(e.timeLeftMs)
+            return
+        }
+        if (e is ServerEvent.OutputText || e is ServerEvent.Audio) latency.onResult(SystemClock.elapsedRealtime())
+        // 画面同步: answers wait until the picture reaches the audio they were made from.
+        val s = scheduler
+        val hold = holdMs
+        if (s != null && hold > 0) s.post(hold) { deliver(e) } else deliver(e)
+    }
+
+    /** Shows / plays one answer (socket thread, or the [OutputScheduler] thread while 画面同步 holds answers back). */
+    private fun deliver(e: ServerEvent) {
         // During a rotation the old session may still deliver its last words for a moment; they are kept, since it no
         // longer receives audio its output ends by itself.
         when (e) {
@@ -309,9 +365,40 @@ class LiveTranslator @Inject constructor(
             is ServerEvent.Audio -> if (ai.dubbing) dubPlayer().write(e.pcm)
             ServerEvent.TurnComplete -> assembler.endTurn()
             ServerEvent.Interrupted -> dub?.flush()
-            is ServerEvent.GoAway -> from.goAway.complete(e.timeLeftMs)
             is ServerEvent.Error -> log("server error event")
-            ServerEvent.SetupComplete, ServerEvent.Unknown -> Unit
+            is ServerEvent.GoAway, ServerEvent.SetupComplete, ServerEvent.Unknown -> Unit
+        }
+    }
+
+    /**
+     * 画面同步 loop (main thread): keeps the look-ahead twin [leadMs][LookaheadSync.leadMs] ahead of the picture, sends
+     * Gemini the twin's audio while it holds that lead (the main player's otherwise), and sets how long answers wait.
+     * 自动 sets the lead from the measured answer time (p75 + margin, 1–4 s), changing it at most every 30 s.
+     */
+    private suspend fun followPicture(s: LookaheadSync, mode: AiSyncMode, player: StateFlow<Player?>, send: (ShortArray) -> Unit) {
+        s.leadMs = mode.fixedLeadMs ?: LatencyTracker.autoLeadMs(latency.percentile(P_LEAD))
+        var leadChangedAt = SystemClock.elapsedRealtime()
+        var wasLocked = false
+        while (true) {
+            delay(LookaheadSync.TICK_MS)
+            val now = SystemClock.elapsedRealtime()
+            if (mode == AiSyncMode.AUTO && latency.sampleCount() >= LatencyTracker.MIN_SAMPLES && now - leadChangedAt > AUTO_LEAD_EVERY_MS) {
+                val next = LatencyTracker.autoLeadMs(latency.percentile(P_LEAD))
+                if (kotlin.math.abs(next - s.leadMs) >= AUTO_LEAD_STEP_MS) {
+                    s.leadMs = next
+                    leadChangedAt = now
+                }
+            }
+            s.tick(player.value)
+            val locked = s.locked && !s.failed
+            if (locked != wasLocked) {
+                log(if (locked) "sync on, lead ${s.measuredLeadMs} ms" else "sync off")
+                if (locked) s.tap.lastDeliveredAt = now
+                s.tap.consumer = if (locked) send else null
+                tap.consumer = if (locked) null else send
+                wasLocked = locked
+            }
+            holdMs = if (locked) (s.measuredLeadMs - latency.percentile(P_HOLD)).coerceAtLeast(0L) else 0L
         }
     }
 
@@ -418,6 +505,10 @@ class LiveTranslator @Inject constructor(
         const val DUCK_TICK_MS = 40L
         const val FADE_DOWN_MS = 250f
         const val FADE_UP_MS = 700f
+        const val P_LEAD = 75
+        const val P_HOLD = 50
+        const val AUTO_LEAD_EVERY_MS = 30_000L
+        const val AUTO_LEAD_STEP_MS = 500L
 
         /**
          * Open the next session this long after the current one started. `gemini-4-live-translate` allows 60 min (GoAway
